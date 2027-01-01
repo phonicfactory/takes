@@ -39,7 +39,6 @@ recorder, outbox, offline app         no takes here ──▶  Antiphony (words)
 | `worker/` | Routes (`app.ts`), the vault, sharing, and transcription |
 | `lexicons/` | Record and space types. Drafts, not published yet |
 | `docs/decisions.md` | What was decided and why, including where the first spec was wrong |
-| `docs/factory-index.md` | What every Phonic Factory repo does, and what could be shared |
 
 ## Working on it
 

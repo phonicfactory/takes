@@ -14,4 +14,5 @@ Read `README.md` for the layout and `docs/decisions.md` for why. The shared rule
   (`src/store/edge.ts`), never on the take.
 - **Never send twice.** An edge that's `sent` is finished. Anything that changes edges goes through `db.ts`, which checks
   the status it's changing from.
-- Before writing anything about accounts, spaces, audio or phones, look in `docs/factory-index.md`.
+- Before writing anything about accounts, spaces, audio or phones, look in the
+  [factory index](https://github.com/phonicfactory/.github/blob/main/FACTORY-INDEX.md).
