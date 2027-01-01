@@ -1,8 +1,10 @@
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { MIC_PROBLEMS } from "../lib/problems";
 import { useTakeRecorder } from "../lib/useTakeRecorder";
-import { clock } from "../lib/words";
+import { clock, nameOf } from "../lib/words";
 import type { Library } from "../store/library";
+import { whole, type Take } from "../store/take";
+import { Cadence } from "./Cadence";
 import { HalftoneStrip } from "./HalftoneStrip";
 import { Icon } from "./Icon";
 
@@ -13,11 +15,13 @@ interface Props {
   library: Library;
   owner: string | null;
   number: number;
+  /** The draft the next recording is added to. */
+  continuing: Take | null;
   onRecording: (recording: boolean) => void;
   onSaved: () => void;
 }
 
-export function Deck({ library, owner, number, onRecording, onSaved }: Props) {
+export function Deck({ library, owner, number, continuing, onRecording, onSaved }: Props) {
   const recorder = useTakeRecorder(library, owner);
   const { status, start, stop } = recorder;
   const recording = status === "recording";
@@ -30,12 +34,15 @@ export function Deck({ library, owner, number, onRecording, onSaved }: Props) {
     onRecording(status === "recording");
   }, [status, onRecording, onSaved]);
 
+  const into = continuing?.id ?? null;
+  const soFar = useMemo(() => (continuing ? whole(continuing) : null), [continuing]);
+
   const press = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     if (recording) return stop();
     pressedAt.current = performance.now();
-    void start();
+    void start(into);
   };
   const release = () => {
     const held = pressedAt.current === null ? 0 : performance.now() - pressedAt.current;
@@ -48,14 +55,14 @@ export function Deck({ library, owner, number, onRecording, onSaved }: Props) {
     if (event.repeat || (event.key !== " " && event.key !== "Enter")) return;
     event.preventDefault();
     if (recording) stop();
-    else void start();
+    else void start(into);
   };
 
   const loud = (recorder.levels.at(-1) ?? 0) / 100;
   return (
     <section className="deck" data-recording={recording || undefined} aria-label="Recorder">
       <header className="deck-head">
-        <h1 className="poster">Take {String(number).padStart(2, "0")}</h1>
+        <h1 className="poster">{continuing ? "Continue" : `Take ${String(number).padStart(2, "0")}`}</h1>
         <p className="lamp" role="status">
           {recording ? "Recording" : status === "recorded" ? "Saving" : "Ready"}
         </p>
@@ -80,6 +87,13 @@ export function Deck({ library, owner, number, onRecording, onSaved }: Props) {
           <p className="timer" style={{ "--force": loud.toFixed(2) } as CSSProperties}>
             {clock(recorder.elapsedMs)}
           </p>
+        ) : continuing && soFar ? (
+          <div className="so-far">
+            <p>
+              Adding to <strong>{nameOf(continuing)}</strong>. <a href="#">Start a new take instead</a>
+            </p>
+            {soFar.transcript?.segments.length ? <Cadence whole={soFar} atMs={null} /> : null}
+          </div>
         ) : (
           <p className="invite">
             Say it now. <span>Sort it later.</span>

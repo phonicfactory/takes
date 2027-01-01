@@ -5,8 +5,12 @@ filing comes after, for `takes.phonicfactory.com`.
 
 You press one button and talk. The take is on your device before you've finished
 talking. If you sign in with a Bluesky account, it's also saved to a private space
-in *your* account, written down, and given a title, and then one tap files it: keep
-it, copy it as a task, send a copy, or share it with one person.
+in *your* account, written down, and given a title.
+
+- **Deck** is where you talk.
+- **Drafts** holds what you haven't dealt with. Continue one, file it privately, or route it.
+- **Outbox** shows what's on its way, what failed, and a log of what was sent: shared with a
+  person, made into a task, or handed to another app as a copy.
 
 **Status:** built and tested, not deployed.
 
@@ -14,8 +18,8 @@ it, copy it as a task, send a copy, or share it with one person.
 
 ```
 phone or laptop                       Worker                    elsewhere
-IndexedDB: takes, sound, chunks  ──▶  /api, /auth  ──▶  the person's account host (spaces)
-recorder, inbox, offline app          no takes here ──▶  Antiphony (words), Workers AI (titles)
+IndexedDB: takes, sound, routes  ──▶  /api, /auth  ──▶  the person's account host (spaces)
+recorder, outbox, offline app         no takes here ──▶  Antiphony (words), Workers AI (titles)
 ```
 
 - **The device comes first.** Sound is saved every second while you talk. If the tab
@@ -29,7 +33,7 @@ recorder, inbox, offline app          no takes here ──▶  Antiphony (words)
 |---|---|
 | `shared/` | The contract between app and Worker: record shapes, names, ids |
 | `src/lib/` | Recording, playback, levels, and setting words by voice (`cadence.ts`) |
-| `src/store/` | This device's takes (`db.ts`) and keeping them level with an account (`sync.ts`) |
+| `src/store/` | This device's takes and routes (`db.ts`), keeping them level with an account (`sync.ts`), and sending (`dispatch.ts`) |
 | `src/ui/`, `src/theme/` | Screens. Every colour, font and border is a variable in `tokens.css` |
 | `worker/` | Routes (`app.ts`), the vault, sharing, and transcription |
 | `lexicons/` | Record and space types. Drafts, not published yet |
@@ -48,7 +52,7 @@ npm install
 npm run dev
 ```
 
-That's enough to record, play and file. To sign in locally, put a `SESSION_SECRET` in
+That's enough to record, play, file and make tasks. To sign in locally, put a `SESSION_SECRET` in
 `.dev.vars`, run the built app on the Worker, and open `http://127.0.0.1:8787` (not
 `localhost`, which account hosts refuse):
 
@@ -62,7 +66,7 @@ npm run build && npm run dev:worker
 credentials.
 
 `npm run test:browser` drives the built app in Chromium with a pretend microphone: recording,
-a tab killed mid-take, working offline, syncing, sharing, and a second device. It needs Playwright.
+a tab killed mid-take, continuing, working offline, undo, retry, sharing, and a second device. It needs Playwright.
 
 `worker/conformance.test.ts` runs the Worker against the **real reference account host**. It's a
 large install, so it's skipped unless you point at one:

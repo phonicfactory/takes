@@ -10,5 +10,8 @@ Read `README.md` for the layout and `docs/decisions.md` for why. The shared rule
 - Say "private", never "encrypted". No protocol words on screen: account, not DID or PDS.
 - Never log a transcript, a title, a token, or another server's error message, which may quote them.
 - Record names come from `shared/nsid.ts`. They're permanent once people have data.
-- `vendor/` holds capture-kit 0.3.0 until it's on npm. Then depend on `^0.3.0` and delete the folder.
+- Three surfaces: Deck, Drafts, Outbox. A take is `draft`, `filed` or `routed`. Where it's going is on its edges
+  (`src/store/edge.ts`), never on the take.
+- **Never send twice.** An edge that's `sent` is finished. Anything that changes edges goes through `db.ts`, which checks
+  the status it's changing from.
 - Before writing anything about accounts, spaces, audio or phones, look in `docs/factory-index.md`.

@@ -2,7 +2,7 @@ import { ApiProblem, type Api } from "../lib/api";
 import { plainText } from "../lib/cadence";
 import { firstWords } from "../lib/words";
 import type { TakeDb } from "./db";
-import { fromNote, mergeNote, toNote, type Take } from "./take";
+import { fromNote, mergeNote, readyParts, toNote, whole, type Part, type Take } from "./take";
 
 export type Problem = ApiProblem["code"];
 
@@ -36,7 +36,7 @@ export async function syncOnce(db: TakeDb, api: Api, did: string, options: { pul
     }
   };
 
-  const takes = (await db.all()).filter((take) => take.state === "ready" && (take.owner === null || take.owner === did));
+  const takes = (await db.all()).filter((take) => readyParts(take).length > 0 && (take.owner === null || take.owner === did));
   // Newest first: the one just recorded is the one being waited for.
   for (const { id } of takes.sort((a, b) => b.id.localeCompare(a.id))) {
     if (!(await attempt(() => push(db, api, did, id)))) return { waiting: 0, problem };
@@ -44,60 +44,67 @@ export async function syncOnce(db: TakeDb, api: Api, did: string, options: { pul
   // Asking after a transcript doesn't need the whole list again.
   if (pulling) await attempt(() => pull(db, api, did));
 
-  const waiting = (await db.all()).filter((take) => take.owner === did && !take.deleted && take.transcription === "pending").length;
+  const waiting = (await db.all()).filter((take) => take.owner === did && !take.deleted && take.parts.some(({ transcription }) => transcription === "pending")).length;
   return { waiting, problem };
 }
 
 async function push(db: TakeDb, api: Api, did: string, id: string): Promise<void> {
   let take = await db.update(id, (t) => ({ ...t, owner: t.owner ?? did }));
   if (!take || take.owner !== did) return;
-  const save = async (change: (t: Take) => Take) => {
-    take = await db.update(id, change);
-    return take;
+  const save = async (partId: string, change: Partial<Part>) => {
+    take = await db.update(id, (t) => ({ ...t, dirty: t.dirty || "audioRef" in change || "transcript" in change, parts: t.parts.map((part) => (part.id === partId ? { ...part, ...change } : part)) }));
   };
 
   if (take.deleted) {
-    await api.remove(id);
+    await api.remove(id, take.parts.map((part) => part.id));
     await db.purge(id);
     return;
   }
 
-  if (!take.audioRef && !take.blocked) {
-    const audio = await db.audio(id);
-    if (audio) {
-      try {
-        const audioRef = await api.saveAudio(id, audio, take);
-        await save((t) => ({ ...t, audioRef, dirty: true }));
-      } catch (err) {
-        if (!(err instanceof ApiProblem && err.code === "too_big")) throw err;
-        await save((t) => ({ ...t, blocked: "too_big" }));
-      }
+  for (const part of readyParts(take)) {
+    if (part.audioRef || part.blocked) continue;
+    const audio = await db.audio(part.id);
+    if (!audio) continue;
+    try {
+      await save(part.id, { audioRef: await api.saveAudio(part.id, audio, part) });
+    } catch (err) {
+      if (!(err instanceof ApiProblem && err.code === "too_big")) throw err;
+      await save(part.id, { blocked: "too_big" });
     }
   }
 
   // The account gets the note before the words: a transcript may take a while, or never come.
   if (take?.dirty) await pushNote(db, api, take);
 
-  if (take?.audioRef && take.transcription === "none") {
-    const { status } = await api.startTranscript(id, take.audioRef.cid);
-    await save((t) => ({ ...t, transcription: status === "ready" ? "pending" : status }));
-  } else if (take?.transcription === "pending") {
-    const { status, transcript } = await api.readTranscript(id).catch((err: unknown) => {
-      // The transcriber has no record of it, so ask again from the start next time.
-      if (err instanceof ApiProblem && err.code === "not_found") return { status: "none" as const, transcript: undefined };
-      throw err;
-    });
-    if (status === "ready" && transcript) {
-      const text = plainText(transcript);
-      // Words first, then the title, so a slow title never hides them.
-      await save((t) => ({ ...t, transcript, transcription: "ready", dirty: true }));
-      const title = text ? ((await api.title(text).catch(() => null)) ?? firstWords(text)) : null;
-      await save((t) => (t.titleBy === "you" || !title ? t : { ...t, title, titleBy: "auto" }));
-    } else if (status !== "pending") {
-      await save((t) => ({ ...t, transcription: status }));
+  let heard = false;
+  for (const part of take ? readyParts(take) : []) {
+    if (part.audioRef && part.transcription === "none") {
+      const { status } = await api.startTranscript(part.id, part.audioRef.cid);
+      await save(part.id, { transcription: status === "ready" ? "pending" : status });
+    } else if (part.transcription === "pending") {
+      const { status, transcript } = await api.readTranscript(part.id).catch((err: unknown) => {
+        // The transcriber has no record of it, so ask again from the start next time.
+        if (err instanceof ApiProblem && err.code === "not_found") return { status: "none" as const, transcript: undefined };
+        throw err;
+      });
+      if (status === "ready" && transcript) {
+        // Words first, then the title, so a slow title never hides them.
+        await save(part.id, { transcript, transcription: "ready" });
+        heard = true;
+      } else if (status !== "pending") {
+        await save(part.id, { transcription: status });
+      }
     }
-    if (take?.dirty) await pushNote(db, api, take);
   }
+  if (!heard || !take) return;
+
+  const { transcript } = whole(take);
+  const text = transcript ? plainText(transcript) : "";
+  if (text && take.titleBy !== "you") {
+    const title = (await api.title(text).catch(() => null)) ?? firstWords(text);
+    take = await db.update(id, (t) => (t.titleBy === "you" || !title ? t : { ...t, title, titleBy: "auto", dirty: true }));
+  }
+  if (take?.dirty) await pushNote(db, api, take);
 }
 
 async function pushNote(db: TakeDb, api: Api, take: Take): Promise<void> {
@@ -116,16 +123,17 @@ async function pull(db: TakeDb, api: Api, did: string): Promise<void> {
       if ("deleted" in note) {
         // Only an explicit deletion removes a local take. One that's missing from the account never does.
         if (mine && mine.owner === did) await db.purge(id);
-      } else if (!mine) {
-        await db.put(fromNote(id, did, note));
-      } else if (mine.owner === did && !mine.deleted) {
-        await db.update(id, (t) => mergeNote(t, note));
+        continue;
       }
+      if (!mine) await db.put(fromNote(id, did, note));
+      else if (mine.owner === did && !mine.deleted) await db.update(id, (t) => mergeNote(t, note));
+      else continue;
+      await db.adoptReceipts(id);
     }
     cursor = page.cursor;
   } while (cursor);
 }
 
 /** What a person changes. Stamped, so the newest change wins on every device. */
-export const edit = (db: TakeDb, id: string, change: Partial<Pick<Take, "place" | "title" | "titleBy" | "deleted" | "sharedWith">>) =>
+export const edit = (db: TakeDb, id: string, change: Partial<Pick<Take, "visibility" | "title" | "titleBy" | "deleted" | "sharedWith">>) =>
   db.update(id, (take) => ({ ...take, ...change, updatedAt: now(), dirty: true }));

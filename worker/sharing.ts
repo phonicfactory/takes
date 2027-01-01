@@ -5,11 +5,11 @@ import { SpaceReader } from "@atproto/lex-space";
 import type { DidString, NsidString, SpaceRefString } from "@atproto/syntax";
 import { spaceScope, spaceUri } from "@phonicfactory/atproto-cf-auth/spaces";
 import { z } from "zod";
-import { AUDIO_TYPES, MAX_AUDIO_BYTES, NoteSchema, type Note, type Person } from "../shared/note";
+import { AUDIO_TYPES, MAX_AUDIO_BYTES, NoteSchema, type Note, type NotePart, type Person } from "../shared/note";
 import { AUDIO_POST, NOTE, SHARED_SPACE } from "../shared/nsid";
 import { ApiError } from "./errors";
 import { AUDIO_TIMEOUT_MS, call, json, PdsError, query, type PdsSession } from "./pds";
-import { AudioRecord, putAudio, putRecord, type Audio } from "./vault";
+import { AudioRecord, putAudio, putRecord } from "./vault";
 
 /** Making shared spaces in your own account, and reading the ones you've been let into. */
 export const SHARE_SCOPE = spaceScope({
@@ -34,15 +34,21 @@ export async function findPerson(session: PdsSession, handle: string): Promise<P
 }
 
 /** Copies a take into a space only its owner and the people let in can open. Doing it again brings the copy up to date. */
-export async function share(session: PdsSession, id: string, person: Person, audio: Audio, note: Note): Promise<void> {
+export async function share(session: PdsSession, id: string, person: Person, note: Note, load: (part: string) => Promise<ArrayBuffer>): Promise<void> {
   const space = spaceOf(session.did, id);
   await call(session, "com.atproto.space.createSpace", Nothing, json({ spaceType: SHARED_SPACE, skey: id, policy: { $type: "com.atproto.memberspace.policy" } })).catch((err: unknown) => {
     if (!(err instanceof PdsError && err.pdsError === "SpaceAlreadyExists")) throw err;
   });
-  const ref = await putAudio(session, space, id, audio);
-  // What's private to the owner stays behind: where they filed it, and who else has it.
-  const copy: Note = { ...note, place: "inbox", audio: ref };
+  const parts: NotePart[] = [];
+  // One at a time: together they may be more than a Worker can hold.
+  for (const part of note.parts) {
+    const { id: key, mimeType, durationMs, createdAt } = part;
+    parts.push({ ...part, audio: await putAudio(session, space, key, { bytes: await load(key), mimeType, durationMs, createdAt }) });
+  }
+  // What's private to the owner stays behind: where else it went, and who else has it.
+  const copy: Note = { ...note, visibility: "draft", parts };
   delete copy.sharedWith;
+  delete copy.sent;
   await putRecord(session, space, NOTE, id, copy);
   // Last, so nobody is let into half a take.
   await call(session, "com.atproto.memberspace.putMembers", Nothing, json({ space, members: [{ did: person.did, read: true, write: false }] }));
@@ -61,7 +67,7 @@ export async function endSharing(session: PdsSession, id: string): Promise<void>
 /** A take somebody shared. Each read asks the reader's own host for a pass, and the owner's host checks they're still let in. */
 export interface SharedTakes {
   note(session: PdsSession, owner: string, id: string): Promise<Note>;
-  audio(session: PdsSession, owner: string, id: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
+  audio(session: PdsSession, owner: string, id: string, part: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
 
 export function sharedTakes(fetchImpl: typeof fetch = (input, init) => fetch(input, init), plc = "https://plc.directory"): SharedTakes {
@@ -80,10 +86,10 @@ export function sharedTakes(fetchImpl: typeof fetch = (input, init) => fetch(inp
 
   return {
     note: (session, owner, id) => reading(async () => NoteSchema.parse(await record(open(session, owner, id), NOTE, owner, id))),
-    audio: (session, owner, id) =>
+    audio: (session, owner, id, part) =>
       reading(async () => {
         const reader = open(session, owner, id);
-        const { embed } = AudioRecord.shape.value.parse(await record(reader, AUDIO_POST, owner, id));
+        const { embed } = AudioRecord.shape.value.parse(await record(reader, AUDIO_POST, owner, part));
         const { body, headers } = await reader.getBlob({ repo: owner as DidString, cid: embed.audio.ref.$link });
         return { bytes: body, mimeType: z.enum(AUDIO_TYPES).parse(headers.get("content-type")?.split(";")[0]) };
       }),

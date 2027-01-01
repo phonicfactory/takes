@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUDIO_POST, NOTE } from "../shared/nsid";
-import type { Note } from "../shared/note";
+import type { Note, NotePart } from "../shared/note";
 import { createApp, type Services } from "./app";
 import { FakePds, FakeTranscriber, fakeSharedTakes } from "./testing/fakes";
 
 const ID = "3m5abcdefgh22";
+const MORE = "3m5abcdefgh55";
 const at = "2027-01-01T09:00:00.000Z";
-const note: Note = { createdAt: at, updatedAt: at, durationMs: 1000, mimeType: "audio/webm", place: "inbox", levels: [1, 50], marks: [] };
+const part: NotePart = { id: ID, createdAt: at, durationMs: 1000, mimeType: "audio/webm", levels: [1, 50], marks: [] };
+const note: Note = { createdAt: at, updatedAt: at, visibility: "draft", parts: [part] };
 const origin = "https://takes.test";
 
 let pds: FakePds;
@@ -25,7 +27,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const call = (method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}) =>
   createApp(() => services).request(`${origin}${path}`, { method, headers: { origin, ...headers }, ...(body === undefined ? {} : { body }) });
-const upload = (bytes = new Uint8Array([1, 2, 3])) => call("PUT", `/api/takes/${ID}/audio?durationMs=1000&createdAt=${at}`, bytes, { "content-type": "audio/webm" });
+const upload = (bytes = new Uint8Array([1, 2, 3]), id = ID) => call("PUT", `/api/parts/${id}/audio?durationMs=1000&createdAt=${at}`, bytes, { "content-type": "audio/webm" });
 const save = (value: unknown = note) => call("PUT", `/api/takes/${ID}`, JSON.stringify(value));
 
 describe("a take in somebody's account", () => {
@@ -33,7 +35,7 @@ describe("a take in somebody's account", () => {
     const res = await upload();
     expect(res.status).toBe(200);
     expect(pds.find(AUDIO_POST, ID)).toMatchObject({ $type: AUDIO_POST, createdAt: at, embed: { $type: "dev.antiphony.embed.audio", durationMs: 1000 } });
-    const back = await call("GET", `/api/takes/${ID}/audio`);
+    const back = await call("GET", `/api/parts/${ID}/audio`);
     expect(back.headers.get("content-type")).toBe("audio/webm");
     expect(new Uint8Array(await back.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
@@ -58,11 +60,14 @@ describe("a take in somebody's account", () => {
 
   it("deletes the sound everywhere and leaves a marker with nothing in it", async () => {
     await upload();
+    await upload(new Uint8Array([4]), MORE);
+    // The account knows of one part, and the device asking names the other.
     await save({ ...note, title: "Secret" });
-    await call("POST", `/api/takes/${ID}/transcript`, JSON.stringify({ cid: "c" }));
-    expect((await call("DELETE", `/api/takes/${ID}`)).status).toBe(204);
+    await call("POST", `/api/parts/${ID}/transcript`, JSON.stringify({ cid: "c" }));
+    expect((await call("DELETE", `/api/takes/${ID}?part=${MORE}`)).status).toBe(204);
     expect(transcriber.started.size).toBe(0);
     expect(pds.find(AUDIO_POST, ID)).toBeUndefined();
+    expect(pds.find(AUDIO_POST, MORE)).toBeUndefined();
     expect(pds.find(NOTE, ID)).toEqual({ $type: NOTE, deleted: true, updatedAt: expect.any(String) });
   });
 });
@@ -70,17 +75,17 @@ describe("a take in somebody's account", () => {
 describe("words", () => {
   it("lets the transcriber into the vault with a fresh pass, at an address worked out here", async () => {
     await upload();
-    expect(await (await call("POST", `/api/takes/${ID}/transcript`, JSON.stringify({ cid: "c1", uri: "at:somebody-else" }))).json()).toEqual({ status: "pending" });
+    expect(await (await call("POST", `/api/parts/${ID}/transcript`, JSON.stringify({ cid: "c1", uri: "at:somebody-else" }))).json()).toEqual({ status: "pending" });
     const [uri, job] = [...transcriber.started][0]!;
     expect(uri).toContain(`${pds.did}/${AUDIO_POST}/${ID}`);
     expect(job).toMatchObject({ cid: "c1", pass: "a-pass" });
-    await call("GET", `/api/takes/${ID}/transcript`);
-    expect(await (await call("GET", `/api/takes/${ID}/transcript`)).json()).toMatchObject({ status: "ready" });
+    await call("GET", `/api/parts/${ID}/transcript`);
+    expect(await (await call("GET", `/api/parts/${ID}/transcript`)).json()).toMatchObject({ status: "ready" });
   });
 
   it("says so when there's no transcriber", async () => {
     services.transcriber = null;
-    expect(await (await call("POST", `/api/takes/${ID}/transcript`, JSON.stringify({ cid: "c" }))).json()).toEqual({ status: "unavailable" });
+    expect(await (await call("POST", `/api/parts/${ID}/transcript`, JSON.stringify({ cid: "c" }))).json()).toEqual({ status: "unavailable" });
   });
 
   it("carries on without a title when the model fails", async () => {
@@ -110,8 +115,8 @@ describe("refusals", () => {
 
   it("refuses what isn't a take", async () => {
     expect((await call("PUT", "/api/takes/nope", JSON.stringify(note))).status).toBe(400);
-    expect((await save({ ...note, levels: [0.5] })).status).toBe(400);
-    expect((await call("PUT", `/api/takes/${ID}/audio?durationMs=1&createdAt=${at}`, "<script>", { "content-type": "text/html" })).status).toBe(400);
+    expect((await save({ ...note, parts: [{ ...part, levels: [0.5] }] })).status).toBe(400);
+    expect((await call("PUT", `/api/parts/${ID}/audio?durationMs=1&createdAt=${at}`, "<script>", { "content-type": "text/html" })).status).toBe(400);
     expect((await upload(new Uint8Array())).status).toBe(400);
   });
 

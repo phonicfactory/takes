@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Note, Person } from "../shared/note";
+import type { Note, NotePart, Person } from "../shared/note";
 import { AUDIO_POST, NOTE, SHARED_SPACE, VAULT_SPACE } from "../shared/nsid";
 import { createApp, type Services } from "./app";
 import type { PdsSession } from "./pds";
@@ -19,11 +19,14 @@ const DEV_ENV = process.env.DEV_ENV_PATH;
 type Host = { url: string; close(): Promise<void> };
 
 const ID = "3m5abcdefgh22";
+const MORE = "3m5abcdefgh55";
 const at = "2027-01-01T09:00:00.000Z";
 const origin = "https://takes.test";
-const note: Note = { createdAt: at, updatedAt: at, durationMs: 1000, mimeType: "audio/webm", place: "kept", title: "A take", levels: [1, 50], marks: [10] };
+const part: NotePart = { id: ID, createdAt: at, durationMs: 1000, mimeType: "audio/webm", levels: [1, 50], marks: [10] };
+const note: Note = { createdAt: at, updatedAt: at, visibility: "filed", title: "A take", parts: [part, { ...part, id: MORE }] };
 // Starts as WebM does: hosts look at the bytes as well as the label.
 const sound = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 2, 3, 4]);
+const moreSound = new Uint8Array([...sound, 5, 6]);
 
 describe.skipIf(!DEV_ENV)("against the reference account host", () => {
   let plc: Host;
@@ -83,15 +86,16 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
   });
 
   it("keeps a take: sound, note, retries, the list, and the sound back", async () => {
-    const upload = () => call(me, "PUT", `/api/takes/${ID}/audio?durationMs=1000&createdAt=${at}`, sound, "audio/webm");
+    const upload = (id = ID, bytes = sound) => call(me, "PUT", `/api/parts/${id}/audio?durationMs=1000&createdAt=${at}`, bytes, "audio/webm");
     const first = await upload();
     expect(first).toMatchObject({ status: 200, json: { cid: expect.any(String) } });
     expect((first.json as { uri: string }).uri).toContain(`/${AUDIO_POST}/${ID}`);
     expect((await upload()).json).toEqual(first.json);
+    expect((await upload(MORE, moreSound)).status).toBe(200);
     expect((await call(me, "PUT", `/api/takes/${ID}`, JSON.stringify(note))).status).toBe(204);
     expect((await call(me, "GET", "/api/takes")).json).toEqual({ notes: [{ id: ID, note }] });
-    expect((await call(me, "GET", `/api/takes/${ID}/audio`)).bytes).toEqual(sound);
-    expect((await call(me, "POST", `/api/takes/${ID}/transcript`, JSON.stringify({ cid: "c" }))).json).toEqual({ status: "pending" });
+    expect((await call(me, "GET", `/api/parts/${ID}/audio`)).bytes).toEqual(sound);
+    expect((await call(me, "POST", `/api/parts/${ID}/transcript`, JSON.stringify({ cid: "c" }))).json).toEqual({ status: "pending" });
   });
 
   it("shares it with one person on another host, and nobody else", async () => {
@@ -101,8 +105,9 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
     expect(shared).toMatchObject({ status: 200, json: { did: friend.did, handle: "takesfriend.test" } satisfies Person });
 
     const path = `/api/shared/${me.did}/${ID}`;
-    expect((await call(friend, "GET", path)).json).toMatchObject({ title: "A take", place: "inbox" });
-    expect((await call(friend, "GET", `${path}/audio`)).bytes).toEqual(sound);
+    expect((await call(friend, "GET", path)).json).toMatchObject({ title: "A take", visibility: "draft" });
+    expect((await call(friend, "GET", `${path}/audio/${ID}`)).bytes).toEqual(sound);
+    expect((await call(friend, "GET", `${path}/audio/${MORE}`)).bytes).toEqual(moreSound);
     expect(await call(stranger, "GET", path)).toMatchObject({ status: 404, json: { error: "not_found" } });
 
     // Sharing again updates the copy.
@@ -117,7 +122,8 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
 
   it("deletes the take and every shared copy", async () => {
     expect((await call(me, "DELETE", `/api/takes/${ID}`)).status).toBe(204);
-    expect((await call(me, "GET", `/api/takes/${ID}/audio`)).status).toBe(404);
+    expect((await call(me, "GET", `/api/parts/${ID}/audio`)).status).toBe(404);
+    expect((await call(me, "GET", `/api/parts/${MORE}/audio`)).status).toBe(404);
     expect((await call(friend, "GET", `/api/shared/${me.did}/${ID}`)).status).toBe(404);
     expect((await call(me, "GET", "/api/takes")).json).toMatchObject({ notes: [{ id: ID, note: { deleted: true } }] });
     // Again, as a retry after a lost answer would.

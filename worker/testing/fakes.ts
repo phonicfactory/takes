@@ -122,12 +122,12 @@ export const fakeSharedTakes = (owner: FakePds): SharedTakes => {
   const open = (reader: string, did: string, id: string) => {
     const space = `at:space/${did}/${SHARED_SPACE}/${id}`;
     if (did !== owner.did || !owner.members.get(space)?.has(reader)) throw new ApiError("not_found");
-    return (collection: string) => owner.records.get(`${space}|${collection}|${id}`);
+    return (collection: string, key = id) => owner.records.get(`${space}|${collection}|${key}`);
   };
   return {
     note: async ({ did }, from, id) => NoteSchema.parse(open(did, from, id)(NOTE)),
-    audio: async ({ did }, from, id) => {
-      const post = open(did, from, id)(AUDIO_POST) as { embed: { audio: { ref: { $link: string } } } };
+    audio: async ({ did }, from, id, part) => {
+      const post = open(did, from, id)(AUDIO_POST, part) as { embed: { audio: { ref: { $link: string } } } };
       const { bytes, type } = owner.blobs.get(post.embed.audio.ref.$link)!;
       return { bytes: new Uint8Array(bytes), mimeType: type };
     },

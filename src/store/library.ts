@@ -1,12 +1,17 @@
 import { createAuthClient, type User } from "@phonicfactory/atproto-cf-auth/client";
+import type { Destination } from "../../shared/note";
 import { api, ApiProblem } from "../lib/api";
 import { TakeDb } from "./db";
+import { dispatchOnce } from "./dispatch";
+import type { Edge } from "./edge";
 import { edit, syncOnce, type Problem } from "./sync";
-import { toNote, visibleTo, type Take } from "./take";
+import { visibleTo, type Part, type Take } from "./take";
 
 export interface Snapshot {
   ready: boolean;
   takes: Take[];
+  /** Where those takes are going, or went. */
+  edges: Edge[];
   user: Pick<User, "did" | "handle"> | null;
   syncing: boolean;
   problem: Problem | null;
@@ -18,11 +23,12 @@ const USER_KEY = "takes:user";
 /** How soon to ask for a transcript again. Quick at first: a title within ten seconds is the promise. */
 const WAITS_MS = [1500, 1500, 2000, 2000, 3000, 5000, 10_000, 30_000, 60_000];
 const RETRY_MS = 60_000;
+const SETTLE_MS = 1000;
 
 /** The takes on this device, and keeping them level with their owner's account. One per page. */
 export class Library {
   readonly auth = createAuthClient();
-  private snapshot: Snapshot = { ready: false, takes: [], user: remembered(), syncing: false, problem: null, recovered: 0 };
+  private snapshot: Snapshot = { ready: false, takes: [], edges: [], user: remembered(), syncing: false, problem: null, recovered: 0 };
   private readonly listeners = new Set<() => void>();
   private readonly tabs = new BroadcastChannel("takes");
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,8 +43,9 @@ export class Library {
     library.tabs.onmessage = () => void library.refresh(false);
     await library.recover();
     // Transcription may have been switched on since.
-    for (const { id, transcription } of await library.db.all()) {
-      if (transcription === "unavailable") await library.db.update(id, (take) => ({ ...take, transcription: "none" }));
+    const retry = (part: Part): Part => (part.transcription === "unavailable" ? { ...part, transcription: "none" } : part);
+    for (const { id, parts } of await library.db.all()) {
+      if (parts.some(({ transcription }) => transcription === "unavailable")) await library.db.update(id, (take) => ({ ...take, parts: take.parts.map(retry) }));
     }
     await library.refresh(false);
     library.set({ ready: true });
@@ -63,17 +70,21 @@ export class Library {
 
   refresh = async (tellTabs = true): Promise<void> => {
     const takes = (await this.db.all()).filter(visibleTo(this.snapshot.user?.did ?? null));
-    this.set({ takes: takes.sort((a, b) => b.id.localeCompare(a.id)) });
+    const shown = new Set(takes.map(({ id }) => id));
+    const edges = (await this.db.edges()).filter(({ takeId }) => shown.has(takeId));
+    this.set({ takes: takes.sort((a, b) => b.id.localeCompare(a.id)), edges });
     if (tellTabs) this.tabs.postMessage("changed");
   };
 
   /** A take another tab is recording right now holds a lock, so it's left alone. */
   private async recover(): Promise<void> {
     let recovered = 0;
-    for (const { id } of (await this.db.all()).filter(({ state }) => state === "recording")) {
-      await navigator.locks.request(recordingLock(id), { ifAvailable: true }, async (lock) => {
-        if (lock && (await this.db.recover(id))) recovered++;
-      });
+    for (const take of await this.db.all()) {
+      for (const part of take.parts.filter(({ state }) => state === "recording")) {
+        await navigator.locks.request(recordingLock(part.id), { ifAvailable: true }, async (lock) => {
+          if (lock && (await this.db.recover(take.id, part.id))) recovered++;
+        });
+      }
     }
     this.set({ recovered });
   }
@@ -119,11 +130,21 @@ export class Library {
     clearTimeout(this.timer);
     this.set({ syncing: true });
     try {
-      const result = await navigator.locks.request("takes:sync", () => syncOnce(this.db, api, did, { pull: this.tries === 0, changed: () => void this.refresh() }));
+      const changed = () => void this.refresh();
+      const { next, ...result } = await navigator.locks.request("takes:sync", async () => {
+        const synced = await syncOnce(this.db, api, did, { pull: this.tries === 0, changed });
+        return { ...synced, next: await dispatchOnce(this.db, api, did, synced.problem, changed) };
+      });
       await this.refresh();
       this.set({ problem: result.problem });
-      if (result.waiting > 0) this.later(WAITS_MS[Math.min(this.tries++, WAITS_MS.length - 1)]);
-      else if (result.problem === "upstream" || result.problem === "offline") this.later(RETRY_MS);
+      const waits = [
+        ...(result.waiting > 0 ? [WAITS_MS[Math.min(this.tries++, WAITS_MS.length - 1)] ?? RETRY_MS] : []),
+        ...(result.problem === "upstream" || result.problem === "offline" ? [RETRY_MS] : []),
+        ...(next === null ? [] : [next]),
+      ];
+      // Receipts written while dispatching still have to reach the account.
+      if (!result.problem && this.snapshot.takes.some((take) => take.dirty)) waits.push(SETTLE_MS);
+      if (waits.length > 0) this.later(Math.min(...waits));
     } finally {
       this.running = false;
       this.set({ syncing: false });
@@ -134,7 +155,7 @@ export class Library {
     }
   }
 
-  private later(ms: number | undefined) {
+  private later(ms: number) {
     this.timer = setTimeout(() => void this.run(), ms);
   }
 
@@ -152,26 +173,58 @@ export class Library {
     this.sync();
   };
 
-  /** Gives one person a copy of a take. Doing it again sends them the latest title and words. */
-  share = async (take: Take, handle: string): Promise<void> => {
-    const person = await api.share(take.id, handle, toNote(take));
-    await this.change(take.id, { sharedWith: [...take.sharedWith.filter(({ did }) => did !== person.did), person] });
+  /** Sends a take somewhere. It can be undone for a few seconds, and it waits in Outbox until it's gone. */
+  route = async (take: Take, destination: Destination, targetRef = ""): Promise<Edge | undefined> => {
+    const edge = await this.db.route(take.id, destination, targetRef);
+    await this.refresh();
+    this.sync();
+    return edge;
   };
+  /** Takes one edge back to Drafts. False if it was already on its way. */
+  recall = async (edge: Edge): Promise<boolean> => {
+    const back = await this.db.recall(edge.id);
+    await this.refresh();
+    this.sync();
+    return back;
+  };
+  file = async (take: Take): Promise<void> => {
+    await this.db.file(take.id);
+    await this.refresh();
+    this.sync();
+  };
+  /** Tries one edge again, and no other. */
+  retry = async (edge: Edge): Promise<void> => {
+    await this.db.advance(edge.id, ["failed"], { status: "queued", lastError: null });
+    await this.refresh();
+    this.sync();
+  };
+  /** A manual edge, after somebody tapped it: `handOver` copied or shared it. */
+  handOver = async (edge: Edge, outcome: "done" | "failed"): Promise<void> => {
+    if (outcome === "done") await this.db.arrived(edge.id);
+    else await this.db.advance(edge.id, ["staged", "failed"], { status: "failed", lastError: "not_handed_over" });
+    await this.refresh();
+    this.sync();
+  };
+  clearReceipt = async (edge: Edge): Promise<void> => {
+    await this.db.clearReceipt(edge.id);
+    await this.refresh();
+  };
+
   unshare = async (take: Take, did: string): Promise<void> => {
     await api.unshare(take.id, did);
     await this.change(take.id, { sharedWith: take.sharedWith.filter((person) => person.did !== did) });
   };
 
-  /** The sound of a take, fetched from its account the first time if it was recorded elsewhere. */
-  sound = async (take: Take): Promise<Blob> => {
-    let bytes = await this.db.audio(take.id);
+  /** The sound of one part, fetched from its account the first time if it was recorded elsewhere. */
+  sound = async (take: Take, part: Part): Promise<Blob> => {
+    let bytes = await this.db.audio(part.id);
     if (!bytes) {
       if (take.owner === null) throw new ApiProblem("not_found");
-      bytes = await api.loadAudio(take.id);
-      await this.db.keepAudio(take.id, bytes);
+      bytes = await api.loadAudio(part.id);
+      await this.db.keepAudio(take.id, part.id, bytes);
       await this.refresh();
     }
-    return new Blob([bytes], { type: take.mimeType });
+    return new Blob([bytes], { type: part.mimeType });
   };
 }
 

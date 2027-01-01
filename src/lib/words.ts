@@ -1,4 +1,4 @@
-import type { Take } from "../store/take";
+import { whole, type Take } from "../store/take";
 import { plainText } from "./cadence";
 
 const WORDS_IN_TITLE = 5;
@@ -9,6 +9,12 @@ export function firstWords(text: string): string | null {
   const words = text.replace(/^(?:(?:um+|uh+|so|okay|ok|hey|right|well|and)\b[,.\s]*)+/i, "").split(/\s+/).filter(Boolean);
   const title = words.slice(0, WORDS_IN_TITLE).join(" ").slice(0, TITLE_LENGTH).replace(/[,.;:!?]+$/, "");
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
+}
+
+/** Everything said in a take, or nothing if there are no words yet. */
+export function textOf(take: Take): string {
+  const { transcript } = whole(take);
+  return transcript ? plainText(transcript) : "";
 }
 
 /** What a take is called. Before there are words, that's when it was said. */
@@ -26,8 +32,8 @@ export const soundsLikeTask = (text: string) =>
   /^(?:(?:um+|uh+|so|okay|ok)[,.\s]+)*(tell|call|email|text|ask|buy|book|send|pick up|order|schedule|pay|fix)\b/i.test(text.trim());
 
 /** A task any Markdown to-do list understands. */
-export function toMarkdownTask(take: Pick<Take, "title" | "createdAt" | "transcript">): string {
-  const text = take.transcript ? plainText(take.transcript) : "";
+export function toMarkdownTask(take: Take): string {
+  const text = textOf(take);
   const said = text ? `\n${text.split(/\n+/).map((line) => `  > ${line}`).join("\n")}` : "";
   return `- [ ] ${nameOf(take).replace(/\s+/g, " ")}${said}\n  (said ${take.createdAt.slice(0, 10)})\n`;
 }

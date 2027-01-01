@@ -1,49 +1,77 @@
+import { TimedTranscriptSchema, type TimedTranscript } from "@phonicfactory/antiphony-shared/types/audio";
 import { z } from "zod";
 
-/** A take's id is a TID: it's the record key of both its records, so a retry overwrites instead of duplicating. */
+/** Takes, their parts and their routes are named by TIDs. They're record keys, so a retry overwrites instead of duplicating. */
 export const TakeId = z.string().regex(/^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/, "not a take id");
 
-/** Longest take, and most bytes Antiphony accepts for one (25 MB), with room for the last chunk. */
+/** Longest recording, and most bytes Antiphony accepts for one (25 MB), with room for the last chunk. */
 export const MAX_DURATION_MS = 30 * 60_000;
 export const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
+/** A take can't be continued past this. Its words all go in one record, which hosts limit to about 1 MB. */
+export const MAX_TAKE_MS = 60 * 60_000;
+export const MAX_PARTS = 50;
 export const AUDIO_TYPES = ["audio/webm", "audio/mp4", "audio/ogg"] as const;
 
 const ms = z.number().int().min(0);
 
-export const WordSchema = z.object({ startMs: ms, endMs: ms, text: z.string() });
-export const SegmentSchema = z.object({ startMs: ms, endMs: ms, text: z.string(), words: z.array(WordSchema).optional() });
-export const TranscriptSchema = z.object({ segments: z.array(SegmentSchema), text: z.string().optional() });
-export type Transcript = z.infer<typeof TranscriptSchema>;
+/** Antiphony's own shape for timed words. */
+export const TranscriptSchema = TimedTranscriptSchema;
+export type Transcript = TimedTranscript;
 
 export const StrongRefSchema = z.object({ uri: z.string().min(1).max(2048), cid: z.string().min(1).max(256) });
 export type StrongRef = z.infer<typeof StrongRefSchema>;
 
-/** Inbox: nobody has looked at it yet. Kept: filed. Done: it became a task. */
-export const PlaceSchema = z.enum(["inbox", "kept", "done"]);
-export type Place = z.infer<typeof PlaceSchema>;
+/** Draft: not dealt with yet. Filed: kept, privately. Routed: on its way somewhere, or already there. */
+export const VisibilitySchema = z.enum(["draft", "filed", "routed"]);
+export type Visibility = z.infer<typeof VisibilitySchema>;
 
 export const DidSchema = z.string().regex(/^did:(plc:[a-z2-7]{1,64}|web:[A-Za-z0-9.-]{1,253})$/, "not an account");
 export const PersonSchema = z.object({ did: DidSchema, handle: z.string().min(1).max(253) });
 export type Person = z.infer<typeof PersonSchema>;
+
+/** Where a take can be sent. `person` goes by itself (src/store/dispatch.ts). The others need a tap (src/ui/Outbox.tsx). */
+export const DestinationSchema = z.enum(["person", "task", "file"]);
+export type Destination = z.infer<typeof DestinationSchema>;
+
+/** Proof a take was sent somewhere. Other devices show it in their Sent log. */
+export const ReceiptSchema = z.object({
+  id: TakeId,
+  destination: DestinationSchema,
+  /** Who or what it went to: a person's handle. Empty for destinations that are only one place. */
+  targetRef: z.string().max(253),
+  createdAt: z.iso.datetime(),
+  dispatchedAt: z.iso.datetime(),
+});
+export type Receipt = z.infer<typeof ReceiptSchema>;
+
+/** One recording. A take has more than one when somebody continued it. Times are from this part's own start. */
+export const PartSchema = z.object({
+  id: TakeId,
+  createdAt: z.iso.datetime(),
+  durationMs: ms,
+  mimeType: z.enum(AUDIO_TYPES),
+  audio: StrongRefSchema.optional(),
+  /** Loudness through it, 0 to 100, evenly spaced. */
+  levels: z.array(z.number().int().min(0).max(100)).max(600),
+  /** Moments marked while recording, in ms. */
+  marks: z.array(ms).max(500),
+  transcript: TranscriptSchema.optional(),
+});
+export type NotePart = z.infer<typeof PartSchema>;
 
 /** The `com.phonicfactory.takes.note` record, without `$type`. Integers only: atproto has no floats. */
 export const NoteSchema = z.object({
   createdAt: z.iso.datetime(),
   /** Decides which copy wins when two devices changed the same take. */
   updatedAt: z.iso.datetime(),
-  durationMs: ms,
-  mimeType: z.enum(AUDIO_TYPES),
-  audio: StrongRefSchema.optional(),
   title: z.string().min(1).max(300).optional(),
   titleBy: z.enum(["auto", "you"]).optional(),
-  place: PlaceSchema,
-  /** Loudness through the take, 0 to 100, evenly spaced. */
-  levels: z.array(z.number().int().min(0).max(100)).max(600),
-  /** Moments marked while recording, in ms. */
-  marks: z.array(ms).max(500),
-  transcript: TranscriptSchema.optional(),
-  /** Who has a copy. */
+  visibility: VisibilitySchema,
+  /** In the order they were recorded. */
+  parts: z.array(PartSchema).min(1).max(MAX_PARTS),
+  /** Who has a copy they can still open. */
   sharedWith: z.array(PersonSchema).max(50).optional(),
+  sent: z.array(ReceiptSchema).max(200).optional(),
 });
 export type Note = z.infer<typeof NoteSchema>;
 

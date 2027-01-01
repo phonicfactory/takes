@@ -1,15 +1,22 @@
-import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from "idb";
+import type { Destination, Person } from "../../shared/note";
+import { newTid } from "../../shared/tid";
 import { compactLevels, LEVEL_MS } from "../lib/levels";
-import type { NewTake, Take } from "./take";
-import { startTake } from "./take";
+import { fromReceipt, isManual, RECALLABLE, type Edge, type EdgeStatus } from "./edge";
+import { startPart, startTake, type NewPart, type Part, type Take } from "./take";
 
 interface Schema extends DBSchema {
   takes: { key: string; value: Take };
-  /** Finished recordings. Bytes, not Blobs: Safari has lost Blobs kept in IndexedDB. */
+  /** Finished recordings, by part. Bytes, not Blobs: Safari has lost Blobs kept in IndexedDB. */
   audio: { key: string; value: { id: string; bytes: ArrayBuffer } };
-  /** Pieces of takes still being recorded, or cut off by a crash. */
+  /** Pieces of parts still being recorded, or cut off by a crash. */
   chunks: { key: [string, number]; value: { id: string; index: number; bytes: ArrayBuffer } };
+  edges: { key: string; value: Edge; indexes: { takeId: string } };
 }
+type Stores = ("takes" | "audio" | "chunks" | "edges")[];
+type Write = IDBPTransaction<Schema, Stores, "readwrite">;
+
+const now = () => new Date().toISOString();
 
 /** Everything Takes keeps on this device. */
 export class TakeDb {
@@ -17,11 +24,15 @@ export class TakeDb {
 
   static async open(name = "takes"): Promise<TakeDb> {
     return new TakeDb(
-      await openDB<Schema>(name, 1, {
-        upgrade(db) {
-          db.createObjectStore("takes", { keyPath: "id" });
-          db.createObjectStore("audio", { keyPath: "id" });
-          db.createObjectStore("chunks", { keyPath: ["id", "index"] });
+      await openDB<Schema>(name, 2, {
+        async upgrade(db, from, _, tx) {
+          if (from < 1) {
+            db.createObjectStore("takes", { keyPath: "id" });
+            db.createObjectStore("audio", { keyPath: "id" });
+            db.createObjectStore("chunks", { keyPath: ["id", "index"] });
+          }
+          db.createObjectStore("edges", { keyPath: "id" }).createIndex("takeId", "takeId");
+          if (from === 1) for (const old of await tx.objectStore("takes").getAll()) await tx.objectStore("takes").put(fromV1(old as unknown as TakeV1));
         },
       }),
     );
@@ -31,79 +42,214 @@ export class TakeDb {
 
   all = () => this.db.getAll("takes");
   get = (id: string) => this.db.get("takes", id);
+  edges = () => this.db.getAll("edges");
+  put = async (take: Take): Promise<void> => void (await this.db.put("takes", take));
+  close = () => this.db.close();
 
-  /** Written before the first sound is saved, so a crash can't leave sound nobody knows about. */
-  begin = async (take: NewTake): Promise<void> => void (await this.db.put("takes", startTake(take)));
+  private async write<T>(work: (tx: Write) => Promise<T>): Promise<T> {
+    const tx: Write = this.db.transaction(["takes", "audio", "chunks", "edges"], "readwrite");
+    const result = await work(tx);
+    await tx.done;
+    return result;
+  }
 
   /** Reads and writes in one transaction, so sync and the person can't undo each other's change. */
-  async update(id: string, change: (take: Take) => Take): Promise<Take | undefined> {
-    const tx = this.db.transaction("takes", "readwrite");
-    const take = await tx.store.get(id);
-    const next = take && change(take);
-    if (next) await tx.store.put(next);
-    await tx.done;
-    return next;
-  }
+  update = (id: string, change: (take: Take) => Take): Promise<Take | undefined> =>
+    this.write(async (tx) => {
+      const take = await tx.objectStore("takes").get(id);
+      const next = take && change(take);
+      if (next) await tx.objectStore("takes").put(next);
+      return next;
+    });
 
-  put = async (take: Take): Promise<void> => void (await this.db.put("takes", take));
+  updatePart = (id: string, partId: string, change: (part: Part) => Part) => this.update(id, (take) => ({ ...take, parts: take.parts.map((part) => (part.id === partId ? change(part) : part)) }));
 
-  async saveChunk(id: string, index: number, bytes: ArrayBuffer, progress: { levels: number[]; marks: number[] }): Promise<void> {
-    const tx = this.db.transaction(["takes", "chunks"], "readwrite");
-    const take = await tx.objectStore("takes").get(id);
-    // A late chunk of a take that's already finished is in its audio.
-    if (take?.state === "recording") {
-      await tx.objectStore("chunks").put({ id, index, bytes });
-      await tx.objectStore("takes").put({ ...take, ...progress });
-    }
-    await tx.done;
-  }
+  // --- Recording ---------------------------------------------------------------
 
-  /** The recording becomes a take in one step: there's never a moment when neither copy exists. */
-  async finish(id: string, audio: ArrayBuffer, done: Pick<Take, "durationMs" | "levels" | "marks" | "cutShort" | "mimeType">): Promise<void> {
-    const tx = this.db.transaction(["takes", "audio", "chunks"], "readwrite");
-    const take = await tx.objectStore("takes").get(id);
-    if (take) {
-      await tx.objectStore("audio").put({ id, bytes: audio });
-      await tx.objectStore("takes").put({ ...take, ...done, state: "ready", updatedAt: new Date().toISOString() });
-      await tx.objectStore("chunks").delete(rangeOf(id));
-    }
-    await tx.done;
-  }
+  /**
+   * Written before the first sound is saved, so a crash can't leave sound nobody
+   * knows about. With `into`, the sound is added to that take. Safe to repeat.
+   */
+  begin = (part: NewPart, owner: string | null, into: string | null): Promise<void> =>
+    this.write(async (tx) => {
+      if (await holding(tx, part.id, into)) return;
+      const take = into ? await tx.objectStore("takes").get(into) : undefined;
+      await tx.objectStore("takes").put(take && !take.deleted ? { ...take, parts: [...take.parts, startPart(part)] } : startTake(startPart(part), owner));
+    });
 
-  /** Rebuilds a take whose tab died. False when no sound was saved, and then nothing is left of it. */
-  async recover(id: string): Promise<boolean> {
-    const [take, chunks] = await Promise.all([this.db.get("takes", id), this.db.getAll("chunks", rangeOf(id))]);
-    if (take?.state !== "recording") return false;
+  saveChunk = (into: string | null, partId: string, index: number, bytes: ArrayBuffer, progress: { levels: number[]; marks: number[] }): Promise<void> =>
+    this.write(async (tx) => {
+      const take = await holding(tx, partId, into);
+      // A late chunk of a part that's already finished is in its audio.
+      if (!take || find(take, partId)?.state !== "recording") return;
+      await tx.objectStore("chunks").put({ id: partId, index, bytes });
+      await tx.objectStore("takes").put(withPart(take, partId, progress));
+    });
+
+  /**
+   * The recording is finished in one step: there's never a moment when neither copy
+   * exists. If the take it was for has been deleted meanwhile, it becomes its own.
+   */
+  finish = (into: string | null, part: NewPart, owner: string | null, audio: ArrayBuffer, done: Pick<Part, "durationMs" | "levels" | "marks" | "cutShort">): Promise<string> =>
+    this.write(async (tx) => {
+      const held = await holding(tx, part.id, into);
+      if (held?.deleted) await tx.objectStore("takes").put({ ...held, parts: held.parts.filter(({ id }) => id !== part.id) });
+      const take = held && !held.deleted ? held : startTake(startPart(part), owner);
+      await tx.objectStore("audio").put({ id: part.id, bytes: audio });
+      await tx.objectStore("takes").put({ ...withPart(take, part.id, { ...done, state: "ready" }), updatedAt: now(), dirty: true });
+      await tx.objectStore("chunks").delete(rangeOf(part.id));
+      return take.id;
+    });
+
+  /** Rebuilds a part whose tab died. False when no sound was saved, and then nothing is left of it. */
+  async recover(takeId: string, partId: string): Promise<boolean> {
+    const [take, chunks] = await Promise.all([this.db.get("takes", takeId), this.db.getAll("chunks", rangeOf(partId))]);
+    const part = take && find(take, partId);
+    if (!take || part?.state !== "recording") return false;
     if (chunks.length === 0) {
-      await this.purge(id);
+      if (take.parts.length === 1) await this.purge(takeId);
+      else await this.update(takeId, (t) => ({ ...t, parts: t.parts.filter(({ id }) => id !== partId) }));
       return false;
     }
     const bytes = await new Blob(chunks.map((chunk) => chunk.bytes)).arrayBuffer();
-    await this.finish(id, bytes, {
-      mimeType: take.mimeType,
-      durationMs: take.levels.length * LEVEL_MS,
-      levels: compactLevels(take.levels),
-      marks: take.marks,
-      cutShort: true,
-    });
+    await this.finish(takeId, part, take.owner, bytes, { durationMs: part.levels.length * LEVEL_MS, levels: compactLevels(part.levels), marks: part.marks, cutShort: true });
     return true;
   }
 
-  audio = async (id: string): Promise<ArrayBuffer | undefined> => (await this.db.get("audio", id))?.bytes;
+  audio = async (partId: string): Promise<ArrayBuffer | undefined> => (await this.db.get("audio", partId))?.bytes;
 
-  async keepAudio(id: string, bytes: ArrayBuffer): Promise<void> {
-    await this.db.put("audio", { id, bytes });
-    await this.update(id, (take) => ({ ...take, hasAudio: true }));
+  async keepAudio(takeId: string, partId: string, bytes: ArrayBuffer): Promise<void> {
+    await this.db.put("audio", { id: partId, bytes });
+    await this.updatePart(takeId, partId, (part) => ({ ...part, hasAudio: true }));
   }
 
-  /** Forgets a take completely on this device. */
-  async purge(id: string): Promise<void> {
-    const tx = this.db.transaction(["takes", "audio", "chunks"], "readwrite");
-    await Promise.all([tx.objectStore("takes").delete(id), tx.objectStore("audio").delete(id), tx.objectStore("chunks").delete(rangeOf(id))]);
-    await tx.done;
-  }
+  /** Forgets a take completely on this device, except for a part somebody is recording right now: that becomes its own take. */
+  purge = (id: string): Promise<void> =>
+    this.write(async (tx) => {
+      const take = await tx.objectStore("takes").get(id);
+      await tx.objectStore("takes").delete(id);
+      for (const edge of await tx.objectStore("edges").index("takeId").getAllKeys(id)) await tx.objectStore("edges").delete(edge);
+      for (const part of take?.parts ?? []) {
+        if (part.state === "recording" && part.id !== id) {
+          await tx.objectStore("takes").put(startTake(part, take?.owner ?? null));
+          continue;
+        }
+        await tx.objectStore("audio").delete(part.id);
+        await tx.objectStore("chunks").delete(rangeOf(part.id));
+      }
+    });
 
-  close = () => this.db.close();
+  // --- Routes ------------------------------------------------------------------
+
+  /** Sends a take somewhere. Somewhere it's already on its way to, or failed to reach, is the same route again and not a second one. */
+  route = (takeId: string, destination: Destination, targetRef: string): Promise<Edge | undefined> =>
+    this.write(async (tx) => {
+      const take = await tx.objectStore("takes").get(takeId);
+      if (!take || take.deleted) return undefined;
+      const existing = (await tx.objectStore("edges").index("takeId").getAll(takeId)).find((edge) => edge.destination === destination && edge.targetRef === targetRef && edge.status !== "sent");
+      if (existing && existing.status !== "failed") return existing;
+      const edge: Edge = {
+        id: existing?.id ?? newTid(),
+        takeId,
+        destination,
+        targetRef,
+        status: isManual(destination) ? "staged" : "queued",
+        createdAt: now(),
+        dispatchedAt: null,
+        lastError: null,
+      };
+      await tx.objectStore("edges").put(edge);
+      await tx.objectStore("takes").put({ ...take, visibility: "routed", updatedAt: now(), dirty: true });
+      return edge;
+    });
+
+  /** Moves an edge on, unless something else moved it first. */
+  advance = (id: string, from: readonly EdgeStatus[], change: Partial<Pick<Edge, "status" | "lastError">>): Promise<Edge | undefined> =>
+    this.write(async (tx) => {
+      const edge = await tx.objectStore("edges").get(id);
+      if (!edge || !from.includes(edge.status)) return undefined;
+      const next = { ...edge, ...change };
+      await tx.objectStore("edges").put(next);
+      return next;
+    });
+
+  /** It arrived. The receipt is written to the take in the same step, so it's never sent again by mistake. */
+  arrived = (id: string, person?: Person): Promise<void> =>
+    this.write(async (tx) => {
+      const edge = await tx.objectStore("edges").get(id);
+      const take = edge && (await tx.objectStore("takes").get(edge.takeId));
+      if (!edge || !take || edge.status === "sent") return;
+      const dispatchedAt = now();
+      await tx.objectStore("edges").put({ ...edge, status: "sent", dispatchedAt, lastError: null });
+      const { destination, targetRef, createdAt } = edge;
+      await tx.objectStore("takes").put({
+        ...take,
+        sent: [...take.sent, { id, destination, targetRef, createdAt, dispatchedAt }],
+        sharedWith: person ? [...take.sharedWith.filter(({ did }) => did !== person.did), person] : take.sharedWith,
+        updatedAt: dispatchedAt,
+        dirty: true,
+      });
+    });
+
+  /** Calls one edge back and returns the take to Drafts. Its other edges carry on. False if it had already left. */
+  recall = (id: string): Promise<boolean> =>
+    this.write(async (tx) => {
+      const edge = await tx.objectStore("edges").get(id);
+      if (!edge || !RECALLABLE.includes(edge.status)) return false;
+      await tx.objectStore("edges").delete(id);
+      const take = await tx.objectStore("takes").get(edge.takeId);
+      if (take) await tx.objectStore("takes").put({ ...take, visibility: "draft", updatedAt: now(), dirty: true });
+      return true;
+    });
+
+  /** Keeps a take privately, which also calls back anything still waiting to leave. */
+  file = (takeId: string): Promise<void> =>
+    this.write(async (tx) => {
+      const take = await tx.objectStore("takes").get(takeId);
+      if (!take) return;
+      for (const edge of await tx.objectStore("edges").index("takeId").getAll(takeId)) if (RECALLABLE.includes(edge.status)) await tx.objectStore("edges").delete(edge.id);
+      await tx.objectStore("takes").put({ ...take, visibility: "filed", updatedAt: now(), dirty: true });
+    });
+
+  /** Clears a receipt from this device's Sent log. What was sent stays sent, and other devices keep theirs. */
+  clearReceipt = (id: string): Promise<void> =>
+    this.write(async (tx) => {
+      const edge = await tx.objectStore("edges").get(id);
+      if (edge?.status !== "sent") return;
+      await tx.objectStore("edges").delete(id);
+      const take = await tx.objectStore("takes").get(edge.takeId);
+      if (take) await tx.objectStore("takes").put({ ...take, cleared: [...take.cleared, id] });
+    });
+
+  /** Shows what other devices sent in this one's Sent log. */
+  adoptReceipts = (takeId: string): Promise<void> =>
+    this.write(async (tx) => {
+      const take = await tx.objectStore("takes").get(takeId);
+      for (const receipt of take?.sent ?? []) {
+        if (!take?.cleared.includes(receipt.id) && !(await tx.objectStore("edges").get(receipt.id))) await tx.objectStore("edges").put(fromReceipt(takeId, receipt));
+      }
+    });
+}
+
+const find = (take: Take, partId: string) => take.parts.find(({ id }) => id === partId);
+const withPart = (take: Take, partId: string, change: Partial<Part>): Take => ({ ...take, parts: take.parts.map((part) => (part.id === partId ? { ...part, ...change } : part)) });
+
+/** The take a part is being recorded into. That's its own when it isn't a continuation, or when the take it continued is gone. */
+async function holding(tx: Write, partId: string, into: string | null): Promise<Take | undefined> {
+  for (const id of [into, partId]) {
+    const take = id ? await tx.objectStore("takes").get(id) : undefined;
+    if (take && find(take, partId)) return take;
+  }
+  return undefined;
 }
 
 const rangeOf = (id: string) => IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
+
+/** Before takes could have parts, everything was on the take. */
+type TakeV1 = Omit<Part, "id"> & Omit<Take, "parts" | "visibility" | "sent" | "cleared"> & { place: string };
+
+function fromV1(old: TakeV1): Take {
+  const { state, durationMs, mimeType, levels, marks, transcript, cutShort, hasAudio, audioRef, transcription, blocked, place, ...take } = old;
+  const part: Part = { id: old.id, createdAt: old.createdAt, state, durationMs, mimeType, levels, marks, transcript, cutShort, hasAudio, audioRef, transcription, blocked };
+  return { ...take, sharedWith: take.sharedWith ?? [], parts: [part], visibility: place === "kept" || place === "done" ? "filed" : "draft", sent: [], cleared: [], dirty: true };
+}

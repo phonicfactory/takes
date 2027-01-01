@@ -63,6 +63,16 @@ export class Vault {
     await putRecord(this.session, this.space, NOTE, id, note);
   }
 
+  async readNote(id: string): Promise<StoredNote | null> {
+    try {
+      const { value } = await call(this.session, query("com.atproto.space.getRecord", { space: this.space, repo: this.session.did, collection: NOTE, rkey: id }), z.object({ value: z.unknown() }));
+      return StoredNoteSchema.safeParse(value).data ?? null;
+    } catch (err) {
+      if (err instanceof PdsError && err.code === "not_found") return null;
+      throw err;
+    }
+  }
+
   async listNotes(cursor?: string): Promise<{ notes: { id: string; note: StoredNote }[]; cursor?: string }> {
     const page = await call(
       this.session,

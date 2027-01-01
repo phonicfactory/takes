@@ -11,6 +11,8 @@ const BITS_PER_SECOND = 48_000;
 
 interface Session {
   id: string;
+  /** The take this carries on, or null to start a new one. */
+  into: string | null;
   createdAt: string;
   mimeType: (typeof AUDIO_TYPES)[number];
   levels: number[];
@@ -22,11 +24,13 @@ interface Session {
   release: () => void;
 }
 
+const partOf = ({ id, createdAt, mimeType }: Session) => ({ id, createdAt, mimeType });
+
 export type SaveTrouble = { audio: Blob; name: string };
 
 /**
  * The microphone, saving as it goes. The capture kit owns the browser's recorder;
- * this gives each take an identity and gets its sound to disk every second.
+ * this gives each recording an identity and gets its sound to disk every second.
  */
 export function useTakeRecorder(library: Library, owner: string | null) {
   const session = useRef<Session | null>(null);
@@ -43,8 +47,8 @@ export function useTakeRecorder(library: Library, owner: string | null) {
       if (take.bytes > MAX_AUDIO_BYTES) stopRef.current();
       const progress = { levels: [...take.levels], marks: [...take.marks] };
       take.saving = take.saving.then(async () => {
-        if (index === 0) await library.db.begin({ id: take.id, owner, createdAt: take.createdAt, mimeType: take.mimeType });
-        await library.db.saveChunk(take.id, index, await chunk.arrayBuffer(), progress);
+        if (index === 0) await library.db.begin(partOf(take), owner, take.into);
+        await library.db.saveChunk(take.into, take.id, index, await chunk.arrayBuffer(), progress);
       });
       // The whole take is still in memory; `finish` has another go and says so if that fails too.
       take.saving.catch(() => {});
@@ -77,7 +81,6 @@ export function useTakeRecorder(library: Library, owner: string | null) {
     session.current = null;
     void (async () => {
       const about = {
-        mimeType: take.mimeType,
         durationMs: Math.round(recording.durationMs),
         // Some browsers keep the analyser silent. The recording itself still knows how loud it was.
         levels: take.levels.some((level) => level > 0) ? compactLevels(take.levels) : await computeWaveform(recording.blob, 200).catch(() => []),
@@ -85,8 +88,8 @@ export function useTakeRecorder(library: Library, owner: string | null) {
         cutShort: recording.interruption !== null,
       };
       try {
-        await take.saving.catch(() => library.db.begin({ id: take.id, owner, createdAt: take.createdAt, mimeType: take.mimeType }));
-        await library.db.finish(take.id, await recording.blob.arrayBuffer(), about);
+        await take.saving.catch(() => library.db.begin(partOf(take), owner, take.into));
+        await library.db.finish(take.into, partOf(take), owner, await recording.blob.arrayBuffer(), about);
         reset();
         // Asks the browser not to clear the takes when space runs low.
         void navigator.storage?.persist?.().catch(() => {});
@@ -106,13 +109,13 @@ export function useTakeRecorder(library: Library, owner: string | null) {
     }
   }, [status]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (into: string | null = null) => {
     if (session.current) return;
     const mimeType = AUDIO_TYPES.find((type) => pickMimeType().startsWith(type)) ?? "audio/webm";
     const id = newTid();
     let release = () => {};
     void navigator.locks.request(recordingLock(id), () => new Promise<void>((resolve) => (release = resolve)));
-    session.current = { id, createdAt: new Date().toISOString(), mimeType, levels: [], marks: [], bytes: 0, saving: Promise.resolve(), release: () => release() };
+    session.current = { id, into, createdAt: new Date().toISOString(), mimeType, levels: [], marks: [], bytes: 0, saving: Promise.resolve(), release: () => release() };
     setLevels([]);
     setMarks([]);
     await open();

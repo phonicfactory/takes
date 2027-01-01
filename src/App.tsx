@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { UNDO_MS, type Edge } from "./store/edge";
 import type { Library } from "./store/library";
 import { Account } from "./ui/Account";
 import { Deck } from "./ui/Deck";
-import { Inbox } from "./ui/Inbox";
+import { Drafts, isFiled } from "./ui/Drafts";
+import { activeCount, Outbox } from "./ui/Outbox";
 import { SharedTake } from "./ui/SharedTake";
+import { Surfaces } from "./ui/Surfaces";
 import { TakeView } from "./ui/TakeView";
 
-const TOAST_MS = 4000;
+interface Toast {
+  text: string;
+  undo?: Edge;
+}
 
 export function App({ library, authError }: { library: Library; authError: string | null }) {
   const snapshot = useSyncExternalStore(library.subscribe, library.read);
@@ -18,47 +24,59 @@ export function App({ library, authError }: { library: Library; authError: strin
     () => location.hash.slice(1),
   );
   const [recording, setRecording] = useState(false);
-  const [toast, setToast] = useState<string | null>(snapshot.recovered > 0 ? "We saved a take that was cut off." : null);
+  const [toast, setToast] = useState<Toast | null>(snapshot.recovered > 0 ? { text: "We saved a take that was cut off." } : null);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    const timer = setTimeout(() => setToast(null), UNDO_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const showInbox = useCallback(() => {
-    location.hash = "inbox";
+  const showDrafts = useCallback(() => {
+    location.hash = "drafts";
   }, []);
+  const say = useCallback((text: string) => setToast({ text }), []);
+  const routed = (edge: Edge) =>
+    setToast({ text: edge.status === "staged" ? "It’s in your Outbox, ready when you are." : `Sharing with ${edge.targetRef}.`, undo: edge });
+  const undo = async (edge: Edge) => {
+    const back = await library.recall(edge);
+    setToast({ text: back ? "Back in Drafts." : "Too late. It’s already on its way." });
+  };
 
-  const take = page.startsWith("take/") ? snapshot.takes.find(({ id }) => id === page.slice(5)) : undefined;
-  const signedIn = snapshot.user !== null;
-  const waiting = snapshot.takes.filter(({ place }) => place === "inbox").length;
+  const { takes, edges, user } = snapshot;
+  const named = (prefix: string) => (page.startsWith(prefix) ? takes.find(({ id }) => id === page.slice(prefix.length)) : undefined);
+  const take = named("take/");
+  const continuing = named("continue/");
+  const onDeck = page === "" || continuing !== undefined || recording;
+  const at = onDeck ? "deck" : page === "outbox" || (take && take.visibility === "routed" && !isFiled(take, edges)) ? "outbox" : "drafts";
 
   return (
-    <div className="app" data-page={page === "" || recording ? "deck" : "shelf"}>
+    <div className="app" data-page={onDeck ? "deck" : "shelf"} data-recording={recording || undefined}>
       <main className="deck-side">
-        <Deck library={library} owner={snapshot.user?.did ?? null} number={snapshot.takes.length + 1} onRecording={setRecording} onSaved={showInbox} />
-        <a className="to-inbox" href="#inbox" data-hidden={recording || undefined}>
-          Inbox <span className="count">{waiting}</span>
-        </a>
+        <Deck library={library} owner={user?.did ?? null} number={takes.length + 1} continuing={continuing ?? null} onRecording={setRecording} onSaved={showDrafts} />
       </main>
       <div className="shelf-side">
         {page === "account" ? (
           <Account library={library} snapshot={snapshot} authError={authError} />
         ) : page.startsWith("from/") ? (
-          <SharedTake key={page} address={page.slice(5)} signedIn={signedIn} />
+          <SharedTake key={page} address={page.slice(5)} signedIn={user !== null} />
         ) : take ? (
-          <TakeView key={take.id} library={library} take={take} signedIn={signedIn} onFiled={setToast} onGone={showInbox} />
+          <TakeView key={take.id} library={library} take={take} home={at === "outbox" ? "outbox" : "drafts"} signedIn={user !== null} onRouted={routed} say={say} />
+        ) : page === "outbox" ? (
+          <Outbox library={library} snapshot={snapshot} say={say} />
         ) : (
-          <Inbox library={library} snapshot={snapshot} shelf={page === "vault" ? "vault" : "inbox"} onFiled={setToast} />
+          <Drafts library={library} snapshot={snapshot} onRouted={routed} say={say} />
         )}
-        <a className="to-deck" href="#">
-          <span className="dot" /> New take
-        </a>
       </div>
-      <p className="toast" role="status" data-shown={toast !== null || undefined}>
-        {toast}
-      </p>
+      <Surfaces at={at} drafts={takes.filter(({ visibility }) => visibility === "draft").length} outbox={activeCount(snapshot)} failed={edges.some(({ status }) => status === "failed")} snapshot={snapshot} />
+      <div className="toast" role="status" data-shown={toast !== null || undefined}>
+        {toast?.text}
+        {toast?.undo && (
+          <button className="link" onClick={() => void undo(toast.undo!)}>
+            Undo
+          </button>
+        )}
+      </div>
     </div>
   );
 }

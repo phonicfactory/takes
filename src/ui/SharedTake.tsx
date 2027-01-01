@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiProblem } from "../lib/api";
 import { useTakePlayer } from "../lib/useTakePlayer";
-import { clock, nameOf } from "../lib/words";
-import { fromNote, type Take } from "../store/take";
+import { nameOf } from "../lib/words";
+import { fromNote, whole, type Part, type Take } from "../store/take";
 import { Cadence } from "./Cadence";
-import { HalftoneStrip } from "./HalftoneStrip";
-import { Icon } from "./Icon";
-import { Facts } from "./TakeCard";
+import { Facts } from "./Facts";
+import { Player } from "./Player";
 
 export const AFTER_SIGN_IN = "takes:after-sign-in";
 
@@ -56,28 +55,15 @@ export function SharedTake({ address, signedIn }: { address: string; signedIn: b
 }
 
 function Listen({ take }: { take: Take }) {
-  const source = useMemo(() => ({ sound: async ({ id, owner, mimeType }: Take) => new Blob([await api.sharedAudio(owner ?? "", id)], { type: mimeType }) }), []);
+  const source = useMemo(() => ({ sound: async ({ id, owner }: Take, part: Part) => new Blob([await api.sharedAudio(owner ?? "", id, part.id)], { type: part.mimeType }) }), []);
   const player = useTakePlayer(source, take);
+  const all = useMemo(() => whole(take), [take]);
   return (
     <article className="take">
       <h2 className="poster title-field">{nameOf(take)}</h2>
       <Facts take={take} />
-      {take.transcript?.segments.length ? (
-        <Cadence transcript={take.transcript} levels={take.levels} durationMs={take.durationMs} marks={take.marks} atMs={player.started ? player.atMs : null} onSeek={player.seekTo} />
-      ) : null}
-      <div className="player player-dock">
-        <button className="play" onClick={player.toggle} aria-label={player.playing ? "Pause" : "Play"} aria-busy={player.loading || undefined}>
-          <Icon name={player.playing ? "pause" : "play"} />
-        </button>
-        <HalftoneStrip
-          levels={take.levels}
-          progress={player.progress}
-          marks={take.marks.map((mark) => mark / (take.durationMs || 1))}
-          scrub={{ durationMs: take.durationMs, onSeek: (to) => player.seekTo(to * take.durationMs) }}
-        />
-        <span className="facts">{clock(player.started ? player.atMs : take.durationMs)}</span>
-      </div>
-      {player.failed && <p className="small">Couldn’t get the sound. Check your connection and try again.</p>}
+      {all.transcript?.segments.length ? <Cadence whole={all} atMs={player.started ? player.atMs : null} onSeek={player.seekTo} /> : null}
+      <Player player={player} whole={all} dock />
     </article>
   );
 }

@@ -1,4 +1,5 @@
 import type { RecorderErrorKind } from "@phonicfactory/antiphony-capture-kit";
+import type { Edge } from "../store/edge";
 import type { Problem } from "../store/sync";
 
 export const MIC_PROBLEMS: Record<RecorderErrorKind, string> = {
@@ -19,4 +20,17 @@ export const SYNC_PROBLEMS: Record<Problem, string | null> = {
   not_found: null,
   no_such_person: null,
   too_big: null,
+};
+
+/** Why a route failed, said to the person who has to decide what to do. */
+export const SEND_PROBLEMS: Record<NonNullable<Edge["lastError"]>, string> = {
+  offline: "You were offline.",
+  signed_out: "Your sign-in ran out.",
+  no_vault: "Your account doesn’t allow sharing yet. Sign in again to allow it.",
+  upstream: "Their account or yours didn’t answer.",
+  bad_request: "Your account wouldn’t accept it.",
+  not_found: "The sound isn’t in your account yet.",
+  no_such_person: "Nobody has that handle.",
+  too_big: "It’s too big for your account to store.",
+  not_handed_over: "Your browser wouldn’t let us hand it over.",
 };

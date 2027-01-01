@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newTid } from "../../shared/tid";
 import { TakeId } from "../../shared/note";
 import { beatAt, cadence } from "./cadence";
+import { startPart, startTake } from "../store/take";
 import { compactLevels, loudness } from "./levels";
 import { firstWords, soundsLikeTask, toMarkdownTask } from "./words";
 
@@ -67,7 +68,9 @@ describe("words", () => {
     ["The sound of the rain was incredible", false],
   ])("%s: task is %s", (text, task) => expect(soundsLikeTask(text)).toBe(task));
   it("writes one Markdown task, whatever was said", () => {
-    const task = toMarkdownTask({ title: "Call\nSam", createdAt: "2027-01-01T09:00:00.000Z", transcript: { segments: [{ startMs: 0, endMs: 1, text: "call Sam" }] } });
+    const transcript = { segments: [{ startMs: 0, endMs: 1, text: "call Sam" }] };
+    const part = { ...startPart({ id: "a", createdAt: "2027-01-01T09:00:00.000Z", mimeType: "audio/webm" }), state: "ready" as const, transcript };
+    const task = toMarkdownTask({ ...startTake(part, null), title: "Call\nSam" });
     expect(task).toBe("- [ ] Call Sam\n  > call Sam\n  (said 2027-01-01)\n");
   });
 });

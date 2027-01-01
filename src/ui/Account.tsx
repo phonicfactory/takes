@@ -8,7 +8,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
   const [handle, setHandle] = useState(user?.handle ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authError);
-  const unsaved = takes.filter((take) => take.dirty || (!take.audioRef && !take.blocked)).length;
+  const unsaved = takes.filter((take) => take.dirty || take.parts.some(({ audioRef, blocked }) => !audioRef && !blocked)).length;
 
   // Also when they're signed in without private storage: an account made during sign-up is never asked for it.
   const asking = !user || problem === "signed_out" || problem === "no_vault";
@@ -30,8 +30,8 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
 
   return (
     <section className="account" aria-label="Account">
-      <a className="back" href="#inbox">
-        Back to inbox
+      <a className="back" href="#drafts">
+        Back to Drafts
       </a>
       <h2 className="poster">{!asking ? "Your account" : "Sign in"}</h2>
       {!asking ? (

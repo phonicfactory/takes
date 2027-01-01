@@ -27,7 +27,34 @@ the account. Only an explicit marker deletes. The cost is that a take deleted by
 a date and nothing else.
 
 **The newest edit wins**, by the clock of the device that made it. Two people never edit one take, so
-merging would be machinery for a rare case.
+merging would be machinery for a rare case. Parts and receipts are the exception: they're only ever added, so
+both devices' are kept.
+
+**Status is on the route, not the take.** A take going to two people has two edges, and each is queued, sent or
+failed by itself. An edge only changes from a status that allows it, in the same transaction that checks it, so Undo
+and the sender can't both win. A receipt is written in the same step as `sent`.
+
+**Takes sends by itself.** The request named Switchboard as the dispatcher, but Switchboard is the phone service.
+`src/store/dispatch.ts` does it, under the same lock as sync, so two tabs never send the same edge.
+
+**Two kinds of route.** Sharing with a person goes by itself: 4 seconds to undo, then it waits for a connection, the
+upload and the words. A task or a copy is `staged` until you tap it in Outbox, because browsers only open the
+clipboard and share sheet from a tap. Both kinds of tap-to-finish route are done once handed over. What happens in the
+other app is out of sight.
+
+**A send that was cut off goes again.** The app can die between sending and hearing back. That's safe for sharing,
+because sharing twice leaves one copy. A new destination that isn't like that must handle it before it's added.
+
+**Edges stay on the device that made them; receipts travel.** Otherwise two devices could both send. Another device
+says "Being sent from another device", and shows the receipt when it's gone. Removing a receipt clears it from that
+device's log and nowhere else.
+
+**Filing calls back anything still waiting to leave.** Filed means private, so nothing may go out afterwards. A take
+sent before it was filed says "Sent before". Filed takes are still saved to the person's own account, and written down by Antiphony,
+like any other.
+
+**Continue adds a part.** Each part has its own sound, upload and words, and they're shown and played as one. Joining
+the files would mean decoding them, and would risk the first recording to add the second.
 
 **Mark replaces fast-forward and the pencil.** While you talk you can only do one useful thing: say "this
 bit matters". Marks colour the words that were said just before.
@@ -37,16 +64,18 @@ come after you stop.
 
 **Word times are never guessed.** Without them, a whole sentence is set and highlighted as one.
 
-**30 minutes at most**, because Antiphony takes up to 25 MB.
+**30 minutes at most** for one recording, because Antiphony takes up to 25 MB. A take can be continued to an hour.
 
 **Sharing is a copy.** Later edits aren't sent until you share again. Takes can't message anyone, so you
-send the link. Stopping sharing closes the door but can't take back what someone saved.
+send the link, from the Sent log. Stopping sharing closes the door but can't take back what someone saved.
 
 **Files in this repo, not packages.** The theme and the halftone strip stay here until a second app wants them.
 
 ## Not built
 
-- **Public links, groups, Kinship, Vox Pop** as places to send a take.
+- **Public links and groups** as places to send a take.
+- **Kinship and Vox Pop.** Neither can receive one. When one can, add it to `DestinationSchema`, `dispatch.ts` and
+  `RouteChips.tsx`. Edges, retry and the log need no change.
 - **Telling someone they've been sent a take.** They need the link.
 - **Recording with the screen locked.** iPhones stop a web app's microphone. The take up to then is kept
   and marked "Cut short". A native app fixes this.
