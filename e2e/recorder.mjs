@@ -366,6 +366,16 @@ await check("the person it was shared with can open it, until they can't", async
   await saved(p);
 });
 
+await check("a link to it has a title and a picture", async () => {
+  const page = await (await fetch(`${server.url}/`)).text();
+  const meta = (name) => page.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)"`))?.[1];
+  assert.ok(meta("og:title"));
+  const image = await fetch(server.url + new URL(meta("og:image")).pathname);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)].map(String), [meta("og:image:width"), meta("og:image:height")]);
+});
+
 await check("the demo shows every state, and leaves real takes and the account alone", async () => {
   const p = phone.page;
   await surface(p, "Drafts").click();
