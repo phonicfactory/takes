@@ -38,7 +38,7 @@ async function check(name, run) {
   }
 }
 
-const saved = (p) => p.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
+const saved = (p) => p.locator('.account-link[data-sync="saved"]').waitFor({ timeout: 10_000 });
 
 const phone = await device();
 const { page } = phone;
@@ -254,7 +254,7 @@ await check("a failure is pinned on top with two ways out, and a retry sends not
   const p = phone.page;
   const top = cards(p).first();
   assert.equal(await top.getAttribute("data-status"), "failed");
-  assert.deepEqual(await top.getByRole("button").allInnerTexts(), ["Retry", "Move back to Drafts"]);
+  assert.deepEqual(await top.locator(".routes button").allInnerTexts(), ["Retry", "Move back to Drafts"]);
   await fold(p, "Sent log").click();
   assert.equal(await p.locator(".receipt").count(), 1);
   await shot(p, "17-outbox-failed");
@@ -263,6 +263,7 @@ await check("a failure is pinned on top with two ways out, and a retry sends not
   await top.getByRole("button", { name: "Retry" }).click();
   await p.locator('[data-status="failed"]').waitFor({ timeout: 8000 });
   assert.equal(await p.locator(".receipt").count(), 1);
+  await p.locator('[data-status="staged"] .card-button').click();
   await p.getByRole("button", { name: "Copy task" }).click();
   await p.getByText("Task copied.").waitFor();
   assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^- \[ \] Call Sam about the boat\n {2}> Remind me/);
@@ -338,6 +339,7 @@ await check("nothing on any surface says inbox", async () => {
 await check("signing out puts the account's takes away", async () => {
   const p = phone.page;
   await p.getByRole("link", { name: "Account" }).click();
+  await p.getByText("Everything is saved to your account.").waitFor();
   await shot(p, "8-account");
   await p.getByRole("button", { name: "Sign out" }).click();
   await p.getByRole("heading", { name: "Sign in" }).waitFor();

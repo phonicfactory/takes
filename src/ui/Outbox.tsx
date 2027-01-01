@@ -8,6 +8,7 @@ import { readyParts, type Take } from "../store/take";
 import { Fold } from "./Fold";
 import { Icon } from "./Icon";
 import { PlayButton } from "./Player";
+import { Shelf, type ShelfItem } from "./Shelf";
 
 const ICONS = { person: "person", task: "task", file: "send" } as const;
 const nameOfPlace = ({ destination, targetRef }: Pick<Edge, "destination" | "targetRef">) => (destination === "person" ? targetRef : destination === "task" ? "Task" : "A copy");
@@ -53,32 +54,33 @@ export function Outbox({ library, snapshot, say }: Props) {
     }
   };
 
+  const items: ShelfItem[] = [
+    ...active.flatMap((edge) => {
+      const take = of(edge);
+      if (!take) return [];
+      const facts = (
+        <span className="facts" role="status">
+          <Place edge={edge} /> {waitingFor(edge)}
+        </span>
+      );
+      return [{ id: edge.id, take, facts, status: edge.status, body: <EdgeActions library={library} edge={edge} take={take} say={say} /> }];
+    }),
+    ...stranded.map((take) => ({
+      id: take.id,
+      take,
+      facts: <span className="facts">Being sent from another device</span>,
+      body: (
+        <div className="routes">
+          <button className="button" onClick={() => void library.change(take.id, { visibility: "draft" })}>
+            Move back to Drafts
+          </button>
+        </div>
+      ),
+    })),
+  ];
+
   return (
-    <section className="shelf" aria-label="Outbox">
-      <h2 className="poster">Outbox</h2>
-      {active.length + stranded.length === 0 ? (
-        <p className="all-sent">All sent</p>
-      ) : (
-        <ul className="cards">
-          {active.map((edge) => {
-            const take = of(edge);
-            return take && <ActiveRow key={edge.id} library={library} edge={edge} take={take} state={waitingFor(edge)} say={say} />;
-          })}
-          {stranded.map((take) => (
-            <li key={take.id} className="card edge">
-              <a className="card-title" href={`#take/${take.id}`}>
-                {nameOf(take)}
-              </a>
-              <p className="facts">Being sent from another device</p>
-              <div className="routes">
-                <button className="button" onClick={() => void library.change(take.id, { visibility: "draft" })}>
-                  Move back to Drafts
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+    <Shelf title="Outbox" library={library} items={items} empty={{ title: "All sent", hint: "Takes wait here until they’ve gone." }}>
       <Fold name="sent" title="Sent log" count={sent.length}>
         {sent.length === 0 ? (
           <p className="empty">Nothing sent yet.</p>
@@ -91,11 +93,11 @@ export function Outbox({ library, snapshot, say }: Props) {
           </ul>
         )}
       </Fold>
-    </section>
+    </Shelf>
   );
 }
 
-function ActiveRow({ library, edge, take, state, say }: { library: Library; edge: Edge; take: Take; state: string; say: (message: string) => void }) {
+function EdgeActions({ library, edge, take, say }: { library: Library; edge: Edge; take: Take; say: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
   const failed = edge.status === "failed";
   const manual = isManual(edge.destination);
@@ -112,30 +114,18 @@ function ActiveRow({ library, edge, take, state, say }: { library: Library; edge
   };
   const act = manual ? handOver : () => library.retry(edge);
 
+  if (edge.status === "sending") return null;
   return (
-    <li className="card edge" data-status={edge.status}>
-      <div className="edge-head">
-        <a className="card-title" href={`#take/${take.id}`}>
-          {nameOf(take)}
-        </a>
-        <Place edge={edge} />
-      </div>
-      <p className="facts" role="status">
-        {state}
-      </p>
-      {edge.status !== "sending" && (
-        <div className="routes">
-          {(failed || manual) && (
-            <button className="button primary" disabled={busy} onClick={() => void act()}>
-              {failed ? "Retry" : edge.destination === "task" ? "Copy task" : "Send"}
-            </button>
-          )}
-          <button className="button" disabled={busy} onClick={() => void back()}>
-            Move back to Drafts
-          </button>
-        </div>
+    <div className="routes">
+      {(failed || manual) && (
+        <button className="button primary" disabled={busy} onClick={() => void act()}>
+          {failed ? "Retry" : edge.destination === "task" ? "Copy task" : "Send"}
+        </button>
       )}
-    </li>
+      <button className="button" disabled={busy} onClick={() => void back()}>
+        Move back to Drafts
+      </button>
+    </div>
   );
 }
 

@@ -1,15 +1,13 @@
-import { useMemo, useState } from "react";
-import { useTakePlayer } from "../lib/useTakePlayer";
+import { useState } from "react";
 import { nameOf, textOf } from "../lib/words";
 import type { Edge } from "../store/edge";
 import type { Library, Snapshot } from "../store/library";
 import { whole, type Take } from "../store/take";
 import { MAX_PARTS, MAX_TAKE_MS } from "../../shared/note";
-import { colourOf, Facts, wordsStatus } from "./Facts";
+import { Facts, wordsStatus } from "./Facts";
 import { Fold } from "./Fold";
-import { HalftoneStrip } from "./HalftoneStrip";
-import { Player } from "./Player";
 import { RouteChips } from "./RouteChips";
+import { Shelf, TakeCard } from "./Shelf";
 import { Sure } from "./Sure";
 
 interface Props {
@@ -27,35 +25,20 @@ export const isFiled = (take: Take, edges: Edge[]) => take.visibility === "filed
 
 export function Drafts({ library, snapshot, onRouted, say }: Props) {
   const { takes, edges, user } = snapshot;
-  const [picked, setPicked] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const drafts = takes.filter(({ visibility }) => visibility === "draft");
   const filed = takes.filter((take) => isFiled(take, edges));
   const want = search.trim().toLowerCase();
   const found = want ? filed.filter((take) => `${nameOf(take)} ${textOf(take)}`.toLowerCase().includes(want)) : filed;
-  // The newest is open, ready to be dealt with. Dealing with it opens the next.
-  const open = drafts.some(({ id }) => id === picked) ? picked : drafts[0]?.id;
+  const items = drafts.map((take) => ({
+    id: take.id,
+    take,
+    facts: <Facts take={take} />,
+    body: <DraftBody library={library} take={take} signedIn={user !== null} onRouted={onRouted} say={say} />,
+  }));
 
   return (
-    <section className="shelf" aria-label="Drafts">
-      <h2 className="poster">Drafts</h2>
-      {drafts.length === 0 ? (
-        <p className="empty">Nothing waiting. New takes land here.</p>
-      ) : (
-        <ul className="cards">
-          {drafts.map((take) =>
-            take.id === open ? (
-              <OpenDraft key={take.id} library={library} take={take} signedIn={user !== null} onRouted={onRouted} say={say} />
-            ) : (
-              <li key={take.id} className="card" data-colour={colourOf(take.id)}>
-                <button className="card-button" onClick={() => setPicked(take.id)} aria-expanded={false}>
-                  <Summary take={take} />
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
+    <Shelf title="Drafts" library={library} items={items} empty={{ title: "All clear", hint: "New takes land here." }}>
       <Fold name="filed" title="Filed" count={filed.length}>
         {filed.length === 0 ? (
           <p className="empty">Takes you file stay here, and go nowhere else.</p>
@@ -65,47 +48,24 @@ export function Drafts({ library, snapshot, onRouted, say }: Props) {
             {found.length === 0 && <p className="empty">Nothing filed says that.</p>}
             <ul className="cards">
               {found.map((take) => (
-                <li key={take.id} className="card" data-colour={colourOf(take.id)}>
-                  <a className="card-button" href={`#take/${take.id}`}>
-                    <Summary take={take} note={take.sent.length > 0 ? "Sent before" : undefined} />
-                  </a>
-                </li>
+                <TakeCard key={take.id} take={take} facts={<Facts take={take} {...(take.sent.length > 0 ? { note: "Sent before" } : {})} />} />
               ))}
             </ul>
           </>
         )}
       </Fold>
-    </section>
+    </Shelf>
   );
 }
 
-function Summary({ take, note }: { take: Take; note?: string | undefined }) {
-  return (
-    <>
-      <span>
-        <span className="card-title">{nameOf(take)}</span>
-        <Facts take={take} {...(note ? { note } : {})} />
-      </span>
-      <HalftoneStrip levels={whole(take).levels} height={22} className="thumb" />
-    </>
-  );
-}
-
-function OpenDraft({ library, take, signedIn, onRouted, say }: { library: Library; take: Take; signedIn: boolean; onRouted: (edge: Edge) => void; say: (message: string) => void }) {
-  const player = useTakePlayer(library, take);
-  const all = useMemo(() => whole(take), [take]);
+function DraftBody({ library, take, signedIn, onRouted, say }: { library: Library; take: Take; signedIn: boolean; onRouted: (edge: Edge) => void; say: (message: string) => void }) {
   const text = textOf(take);
   return (
-    <li className="card card-open" data-colour={colourOf(take.id)}>
-      <h3 className="card-title">
-        <a href={`#take/${take.id}`}>{nameOf(take)}</a>
-      </h3>
-      <Facts take={take} />
-      <Player player={player} whole={all} />
+    <>
       <p className={text ? "excerpt" : "excerpt soft"}>{text || wordsStatus(take, signedIn)}</p>
       <RouteChips library={library} take={take} onRouted={onRouted} />
       <DraftActions library={library} take={take} say={say} />
-    </li>
+    </>
   );
 }
 
