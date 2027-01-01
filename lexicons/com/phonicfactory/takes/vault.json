@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "com.phonicfactory.takes.vault",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "any",
+      "title": "Takes vault",
+      "description": "A person's own voice notes. A personal space in their own account, which only they can open.",
+      "collections": ["dev.antiphony.audio.post", "com.phonicfactory.takes.note"]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "com.phonicfactory.takes.shared",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "tid",
+      "title": "Shared take",
+      "description": "A copy of one voice note, for the people its owner picked. The key is the take's own.",
+      "collections": ["dev.antiphony.audio.post", "com.phonicfactory.takes.note"]
+    }
+  }
+}

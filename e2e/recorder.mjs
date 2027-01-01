@@ -1,0 +1,350 @@
+// Drives the built app in Chromium with a pretend microphone. SHOTS=dir also saves screenshots.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { serve } from "./server.mjs";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const server = await serve(4599);
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const problems = [];
+const shots = process.env.SHOTS;
+
+async function device(options = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2, permissions: ["microphone", "clipboard-read", "clipboard-write"], ...options });
+  context.setDefaultTimeout(6000);
+  const page = await context.newPage();
+  watch(page);
+  await page.goto(server.url);
+  await page.getByRole("button", { name: "Record" }).waitFor();
+  return { context, page };
+}
+const watch = (page) => {
+  page.on("pageerror", (err) => problems.push(String(err)));
+  page.on("console", (msg) => msg.type() === "error" && !/401|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(msg.text()) && problems.push(msg.text()));
+};
+const shot = (page, name) => (shots ? page.screenshot({ path: `${shots}/${name}.png` }) : undefined);
+const record = (page) => page.getByRole("button", { name: "Record", exact: true });
+const stop = (page) => page.getByRole("button", { name: "Stop", exact: true });
+const cardCount = (page, count) => page.waitForFunction((n) => document.querySelectorAll(".card").length === n, count, { timeout: 5000 });
+const cards = (page) => page.locator(".card");
+
+async function check(name, run) {
+  try {
+    await run();
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    console.log(`FAIL ${name}\n${err.stack}`);
+    process.exitCode = 1;
+  }
+}
+
+const saved = (p) => p.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
+
+const phone = await device();
+const { page } = phone;
+await shot(page, "1-deck");
+
+await check("a tap starts, another stops, and the take is in Drafts", async () => {
+  await record(page).click();
+  await stop(page).waitFor();
+  await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: /^Mark/ }).click();
+  await shot(page, "2-recording");
+  await page.waitForTimeout(700);
+  await stop(page).click();
+  await cards(page).first().waitFor({ timeout: 5000 });
+  assert.equal(await cards(page).count(), 1);
+  assert.match(await page.locator(".card .facts").innerText(), /^00:0[345]/);
+  await shot(page, "3-drafts-signed-out");
+});
+
+await check("it plays, and the position moves", async () => {
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Pause" }).waitFor();
+  await page.waitForTimeout(1200);
+  assert.ok(Number(await page.getByRole("slider").getAttribute("aria-valuenow")) >= 1);
+  await page.getByRole("button", { name: "Pause" }).click();
+});
+
+await check("holding records only while held", async () => {
+  await page.locator(".to-deck").click();
+  const box = await record(page).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.waitForTimeout(1600);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelectorAll(".card").length === 2, null, { timeout: 5000 });
+});
+
+await check("the keyboard works", async () => {
+  await page.locator(".to-deck").click();
+  await record(page).focus();
+  await page.keyboard.press("Space");
+  await stop(page).waitFor();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.querySelectorAll(".card").length === 3, null, { timeout: 5000 });
+});
+
+await check("a tab killed mid-take loses about a second at most", async () => {
+  await page.locator(".to-deck").click();
+  await record(page).click();
+  await stop(page).waitFor();
+  await page.waitForTimeout(4300);
+  // A second tab must leave a take that's still going alone.
+  const second = await phone.context.newPage();
+  await second.goto(`${server.url}/#drafts`);
+  await second.locator(".card").first().waitFor();
+  assert.equal(await second.locator(".card").count(), 3);
+  const cdp = await phone.context.newCDPSession(page);
+  void cdp.send("Page.crash").catch(() => {});
+  await second.waitForTimeout(800);
+  await page.close();
+  await second.reload();
+  await second.getByText("We saved a take that was cut off.").waitFor();
+  assert.equal(await second.locator(".card").count(), 4);
+  assert.match(await second.locator(".card-open .facts").innerText(), /00:0[345].*Cut short/);
+  await second.getByRole("button", { name: "Play" }).click();
+  await second.getByRole("button", { name: "Pause" }).waitFor();
+  await second.waitForTimeout(700);
+  assert.ok((await second.locator(".card-open .small").count()) === 0);
+  phone.page = second;
+  watch(second);
+});
+
+await check("it opens and records with no connection", async () => {
+  const p = phone.page;
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await phone.context.setOffline(true);
+  await p.goto(`${server.url}/`);
+  await record(p).click();
+  await stop(p).waitFor();
+  await p.waitForTimeout(1200);
+  await stop(p).click();
+  await p.waitForFunction(() => document.querySelectorAll(".card").length === 5, null, { timeout: 5000 });
+  await phone.context.setOffline(false);
+});
+
+await check("signing in saves takes to the account, with words and a title in ten seconds", async () => {
+  const p = phone.page;
+  server.state.user = { did: server.state.pds.did, handle: "sam.test" };
+  await p.reload();
+  const began = Date.now();
+  await p.locator(".card-open", { hasText: "Call Sam about the boat" }).waitFor({ timeout: 10_000 });
+  console.log(`     words and title after ${Date.now() - began} ms (pretend transcriber)`);
+  await saved(p);
+  assert.equal(server.state.pds.blobs.size, 5);
+  assert.match(await p.locator(".card-open .chip").first().innerText(), /Make a task/);
+  await shot(p, "4-drafts");
+});
+
+await check("the take page sets words by voice and seeks to a tapped word", async () => {
+  const p = phone.page;
+  await p.locator(".card-button").last().click();
+  await p.locator(".card-open h3 a").click();
+  await p.getByText("boat.", { exact: true }).click();
+  await p.getByRole("button", { name: "Play" }).click();
+  await p.waitForTimeout(300);
+  assert.equal(await p.locator("[data-now]").innerText(), "boat.");
+  assert.ok((await p.locator("[data-marked]").count()) >= 1);
+  await p.getByRole("button", { name: "Pause" }).click().catch(() => {});
+  await shot(p, "5-take");
+});
+
+const surface = (p, name) => p.getByRole("navigation", { name: "Surfaces" }).getByRole("link", { name: new RegExp(`^${name}`) });
+const fold = (p, name) => p.getByRole("button", { name: new RegExp(`^${name}`) });
+const notes = () => [...server.state.pds.records].filter(([key]) => key.includes(".note|")).map(([, note]) => note);
+
+await check("continuing adds to the same draft, and it plays straight through", async () => {
+  const p = phone.page;
+  await surface(p, "Drafts").click();
+  await cardCount(p, 5);
+  await p.getByRole("link", { name: "Continue" }).click();
+  await p.getByText("Adding to").waitFor();
+  await shot(p, "12-continue");
+  await record(p).click();
+  await stop(p).waitFor();
+  await p.waitForTimeout(1500);
+  await stop(p).click();
+  await cards(p).first().waitFor();
+  await cardCount(p, 5);
+  await p.waitForFunction(() => document.querySelector(".card-open .excerpt").textContent.match(/boat/g)?.length === 2, null, { timeout: 10_000 });
+  await saved(p);
+  assert.equal(server.state.pds.blobs.size, 6);
+  const length = Number(await p.getByRole("slider").getAttribute("aria-valuemax"));
+  await p.getByRole("button", { name: "Play" }).click();
+  await p.getByRole("button", { name: "Pause" }).waitFor();
+  await p.getByRole("button", { name: "Play" }).waitFor({ timeout: 8000 });
+  assert.ok(Number(await p.getByRole("slider").getAttribute("aria-valuenow")) >= length - 1);
+});
+
+await check("renaming, filing and discarding reach the account, and Filed stays how you left it", async () => {
+  const p = phone.page;
+  assert.equal(await fold(p, "Filed").getAttribute("aria-expanded"), "false");
+  await p.locator(".card-open h3 a").click();
+  await p.getByLabel("Title").fill("Ring Sam");
+  await p.getByLabel("Title").press("Enter");
+  await p.getByRole("button", { name: "File", exact: true }).click();
+  await p.getByText("It stays private.").waitFor();
+  await cardCount(p, 4);
+  await fold(p, "Filed").click();
+  await cardCount(p, 5);
+  await p.reload();
+  await p.getByRole("link", { name: /Ring Sam/ }).waitFor();
+  assert.equal(await fold(p, "Filed").getAttribute("aria-expanded"), "true");
+  await p.getByRole("searchbox").fill("zebra");
+  await cardCount(p, 4);
+  await p.getByRole("searchbox").fill("boat");
+  await cardCount(p, 5);
+  await shot(p, "13-filed");
+  await fold(p, "Filed").click();
+  await p.reload();
+  await cardCount(p, 4);
+  await p.getByRole("button", { name: "Discard" }).click();
+  await p.getByRole("button", { name: "Delete take" }).click();
+  await cardCount(p, 3);
+  await saved(p);
+  assert.equal(notes().filter((note) => note.deleted).length, 1);
+  assert.equal(notes().filter((note) => note.title === "Ring Sam" && note.visibility === "filed").length, 1);
+});
+
+await check("a route can be undone for a few seconds", async () => {
+  const p = phone.page;
+  await p.getByRole("button", { name: "Share with" }).click();
+  await p.getByLabel("Their Bluesky handle").fill("ada.test");
+  await p.getByRole("button", { name: "Share", exact: true }).click();
+  await p.getByText("Sharing with ada.test.").waitFor();
+  await cardCount(p, 2);
+  await shot(p, "14-undo");
+  await p.getByRole("button", { name: "Undo" }).click();
+  await cardCount(p, 3);
+  await p.waitForTimeout(5000);
+  assert.ok(notes().every((note) => !note.sharedWith));
+});
+
+await check("routes made offline survive a reload and go by themselves", async () => {
+  const p = phone.page;
+  await surface(p, "Outbox").click();
+  await p.getByText("All sent", { exact: true }).waitFor();
+  assert.equal(await fold(p, "Sent log").getAttribute("aria-expanded"), "false");
+  await shot(p, "15-all-sent");
+  await surface(p, "Drafts").click();
+  await phone.context.setOffline(true);
+  await p.locator(".card-open h3 a").click();
+  for (const handle of ["ada.test", "nobody.test"]) {
+    await p.getByRole("button", { name: "Share with" }).click();
+    await p.getByLabel("Their Bluesky handle").fill(handle);
+    await p.getByRole("button", { name: "Share", exact: true }).click();
+    await p.getByText(`Sharing with ${handle}.`).waitFor();
+  }
+  await p.getByRole("button", { name: "Make a task" }).click();
+  await surface(p, "Outbox").click();
+  await cardCount(p, 3);
+  await p.waitForTimeout(4500);
+  await p.reload();
+  await cardCount(p, 3);
+  assert.equal(await p.getByText("Waiting for a connection").count(), 2);
+  await shot(p, "16-outbox-offline");
+  await phone.context.setOffline(false);
+  await p.getByText("Nobody has that handle.").waitFor({ timeout: 10_000 });
+  await cardCount(p, 2);
+});
+
+await check("a failure is pinned on top with two ways out, and a retry sends nothing twice", async () => {
+  const p = phone.page;
+  const top = cards(p).first();
+  assert.equal(await top.getAttribute("data-status"), "failed");
+  assert.deepEqual(await top.getByRole("button").allInnerTexts(), ["Retry", "Move back to Drafts"]);
+  await fold(p, "Sent log").click();
+  assert.equal(await p.locator(".receipt").count(), 1);
+  await shot(p, "17-outbox-failed");
+  const nav = await p.locator(".surfaces").evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  assert.ok(nav[0] <= nav[1], "the surfaces fit across a phone");
+  await top.getByRole("button", { name: "Retry" }).click();
+  await p.locator('[data-status="failed"]').waitFor({ timeout: 8000 });
+  assert.equal(await p.locator(".receipt").count(), 1);
+  await p.getByRole("button", { name: "Copy task" }).click();
+  await p.getByText("Task copied.").waitFor();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^- \[ \] Call Sam about the boat\n {2}> Remind me/);
+  await p.locator(".receipt").nth(1).waitFor();
+  await cards(p).first().getByRole("button", { name: "Move back to Drafts" }).click();
+  await p.getByText("All sent", { exact: true }).waitFor();
+  await shot(p, "18-sent-log");
+  await p.reload();
+  assert.equal(await p.locator(".receipt").count(), 2);
+  await p.locator(".receipt").first().getByRole("button", { name: "Play" }).click();
+  await p.locator(".receipt").first().getByRole("button", { name: "Pause" }).click();
+  await p.locator(".receipt", { hasText: "Task" }).getByRole("button", { name: /^Remove/ }).click();
+  await p.getByText("What you sent is still sent.").waitFor();
+  assert.equal(await p.locator(".receipt").count(), 1);
+  await surface(p, "Drafts").click();
+  await cardCount(p, 3);
+  await saved(p);
+});
+
+await check("another device gets the takes and plays one it never recorded", async () => {
+  const desk = await device({ viewport: { width: 1280, height: 860 }, hasTouch: false });
+  await desk.page.waitForFunction(() => document.querySelectorAll(".card").length === 3, null, { timeout: 10_000 });
+  await desk.page.getByRole("button", { name: "Play" }).click();
+  await desk.page.getByRole("button", { name: "Pause" }).waitFor();
+  await desk.page.waitForTimeout(1300);
+  assert.ok(Number(await desk.page.getByRole("slider").getAttribute("aria-valuenow")) >= 1);
+  await shot(desk.page, "6-desktop");
+  await surface(desk.page, "Outbox").click();
+  await fold(desk.page, "Sent log").click();
+  // What the phone sent, including the receipt it removed from its own log.
+  assert.equal(await desk.page.locator(".receipt").count(), 2);
+  await shot(desk.page, "7-desktop-outbox");
+  await desk.context.close();
+});
+
+await check("the person it was shared with can open it, until they can't", async () => {
+  const p = phone.page;
+  await surface(p, "Outbox").click();
+  await p.getByRole("button", { name: "Copy link" }).click();
+  await p.getByText("Link copied.").waitFor();
+  const link = await p.evaluate(() => navigator.clipboard.readText());
+
+  const ada = await device();
+  await ada.context.addCookies([{ name: "who", value: "nobody", url: server.url }]);
+  await ada.page.evaluate(() => localStorage.clear());
+  await ada.page.goto(link);
+  await ada.page.reload();
+  await ada.page.getByText("Somebody shared a voice note").waitFor();
+  await ada.context.addCookies([{ name: "who", value: "ada", url: server.url }]);
+  await ada.page.reload();
+  await ada.page.getByRole("heading", { name: "Call Sam about the boat" }).waitFor();
+  await ada.page.getByRole("button", { name: "Play" }).click();
+  await ada.page.getByRole("button", { name: "Pause" }).waitFor();
+  await shot(ada.page, "11-shared-with-me");
+  await p.locator(".receipt a").first().click();
+  await p.getByRole("button", { name: "Stop sharing" }).click();
+  await p.getByText("can’t open it any more").waitFor();
+  await ada.page.reload();
+  await ada.page.getByText("isn’t shared with the account").waitFor();
+  await ada.context.close();
+  await saved(p);
+});
+
+await check("nothing on any surface says inbox", async () => {
+  const p = phone.page;
+  for (const page of ["", "drafts", "outbox", "account"]) {
+    await p.goto(`${server.url}/#${page}`);
+    assert.doesNotMatch(await p.content(), /inbox/i);
+  }
+});
+
+await check("signing out puts the account's takes away", async () => {
+  const p = phone.page;
+  await p.getByRole("link", { name: "Account" }).click();
+  await shot(p, "8-account");
+  await p.getByRole("button", { name: "Sign out" }).click();
+  await p.getByRole("heading", { name: "Sign in" }).waitFor();
+  await shot(p, "9-sign-in");
+  await p.getByRole("link", { name: "Back to Drafts" }).click();
+  assert.equal(await cards(p).count(), 0);
+});
+
+await check("no errors in the console", () => assert.deepEqual(problems, []));
+await browser.close();
+await server.close();

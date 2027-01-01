@@ -1,0 +1,19 @@
+name: CI
+
+# No `paths-ignore`: if this check is ever required on main, a run that never
+# starts never reports, and GitHub blocks the PR with nothing red to explain why.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: phonicfactory/.github/.github/workflows/verify.yml@v1

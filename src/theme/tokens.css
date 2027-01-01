@@ -1,0 +1,32 @@
+/* What a theme may change. Components use only these, never a colour or border of their own. */
+:root,
+[data-theme="field-deck"] {
+  color-scheme: light;
+  --paper: #fffdf3;
+  --backdrop: #f1eee3;
+  --ink: #12110d;
+  --ink-soft: #5d5a50;
+  --rule: #d9d5c6;
+
+  --acid: #e8ff00;
+  --cobalt: #0047ff;
+  --coral: #ff4f9a;
+  --mint: #00c2a8;
+  /* Only ever live audio, and destroying things. */
+  --tomato: #ff3b30;
+  /* The same, dark enough to read as text. */
+  --tomato-ink: #b3180f;
+  --wash: #ffd3e4;
+
+  --border: 1.5px solid var(--ink);
+  --radius: 10px;
+  --radius-pill: 999px;
+  --shadow: 4px 4px 0 var(--ink);
+  --shadow-small: 2px 2px 0 var(--ink);
+
+  --font: "Archivo Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --poster-width: 62%;
+  --poster-weight: 800;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
