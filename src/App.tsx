@@ -1,3 +1,4 @@
+import type { AuthError } from "@phonicfactory/atproto-cf-auth/client";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { UNDO_MS, type Edge } from "./store/edge";
 import { useWide } from "./lib/useDevice";
@@ -16,7 +17,7 @@ interface Toast {
   undo?: Edge;
 }
 
-export function App({ library, authError }: { library: Library; authError: string | null }) {
+export function App({ library, authError }: { library: Library; authError: AuthError | null }) {
   const snapshot = useSyncExternalStore(library.subscribe, library.read);
   const page = useSyncExternalStore(
     (changed) => {
@@ -65,7 +66,8 @@ export function App({ library, authError }: { library: Library; authError: strin
       </main>
       {wide && surfaces}
       <div className="shelf-side">
-        <Offline demo={library.demo} />
+        {/* The demo's account page says so itself. */}
+        {!(library.demo && page === "account") && <Offline demo={library.demo} />}
         {page === "account" ? (
           <Account library={library} snapshot={snapshot} authError={authError} />
         ) : page.startsWith("from/") ? (

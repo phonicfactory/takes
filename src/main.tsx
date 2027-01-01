@@ -26,7 +26,7 @@ opening.then(
   (library) =>
     root.render(
       <StrictMode>
-        <App library={library} authError={authError?.message ?? null} />
+        <App library={library} authError={authError} />
       </StrictMode>,
     ),
   () =>
