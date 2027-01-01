@@ -6,7 +6,7 @@ import { grantsScope } from "@phonicfactory/atproto-cf-auth/spaces";
 import { ApiError } from "./errors";
 import type { PdsSession } from "./pds";
 import { endSharing, findPerson, share, SHARE_SCOPE, unshare, type SharedTakes } from "./sharing";
-import { Vault } from "./vault";
+import { audioType, Vault } from "./vault";
 import type { Transcriber } from "./transcriber";
 
 /** Everything the routes need from outside, so tests run with no credentials. */
@@ -143,9 +143,8 @@ export function createApp(servicesFor: (c: Context) => Services | Promise<Servic
   app.get("/api/parts/:part/audio", async (c) => {
     const part = partId(c);
     const res = await (await vault(c)).loadAudio(part);
-    const type = z.enum(AUDIO_TYPES).safeParse(res.headers.get("content-type")?.split(";")[0]);
-    if (!type.success) throw new ApiError("upstream", "stored audio has an unexpected type");
-    return c.body(res.body ?? "", 200, { "content-type": type.data, "x-content-type-options": "nosniff" });
+    const type = audioType(res.headers.get("content-type"));
+    return c.body(res.body ?? "", 200, { "content-type": type, "x-content-type-options": "nosniff" });
   });
 
   app.post("/api/parts/:part/transcript", async (c) => {

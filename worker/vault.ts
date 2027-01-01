@@ -1,7 +1,7 @@
 import { spaceRecordUri, spaceScope, grantsScope, parseSpaceUri } from "@phonicfactory/atproto-cf-auth/spaces";
 import { z } from "zod";
 import { AUDIO_POST, NOTE, VAULT_SPACE } from "../shared/nsid";
-import { StoredNoteSchema, StrongRefSchema, type StoredNote, type StrongRef } from "../shared/note";
+import { StoredNoteSchema, StrongRefSchema, type AUDIO_TYPES, type StoredNote, type StrongRef } from "../shared/note";
 import { ApiError } from "./errors";
 import { AUDIO_TIMEOUT_MS, call, json, PdsError, query, send, type PdsSession } from "./pds";
 
@@ -102,6 +102,26 @@ export interface Audio {
   mimeType: string;
   durationMs: number;
   createdAt: string;
+}
+
+/**
+ * The type a browser can play, from the one an account host gives. Hosts ignore the
+ * type we send and go by the bytes, and they call any WebM or MP4 a video.
+ */
+const HOST_TYPES: Record<string, (typeof AUDIO_TYPES)[number]> = {
+  "audio/webm": "audio/webm",
+  "video/webm": "audio/webm",
+  "audio/mp4": "audio/mp4",
+  "video/mp4": "audio/mp4",
+  "audio/x-m4a": "audio/mp4",
+  "audio/ogg": "audio/ogg",
+  "audio/opus": "audio/ogg",
+};
+
+export function audioType(header: string | null): (typeof AUDIO_TYPES)[number] {
+  const type = HOST_TYPES[header?.split(";")[0]?.trim().toLowerCase() ?? ""];
+  if (!type) throw new ApiError("upstream", "stored audio has an unexpected type");
+  return type;
 }
 
 export async function putAudio(session: PdsSession, space: string, id: string, audio: Audio): Promise<StrongRef> {
