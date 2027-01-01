@@ -1,0 +1,41 @@
+{
+  "lexicon": 1,
+  "id": "com.phonicfactory.takes.note",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "What Takes knows about a recording. Its sound is the dev.antiphony.audio.post with the same record key. A deleted take keeps a note holding only `deleted` and `updatedAt`.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["updatedAt"],
+        "properties": {
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime", "description": "The newest copy wins when two devices changed the same take." },
+          "deleted": { "type": "boolean", "description": "The take is gone, and devices should delete their copy." },
+          "durationMs": { "type": "integer", "minimum": 0 },
+          "mimeType": { "type": "string", "knownValues": ["audio/webm", "audio/mp4", "audio/ogg"] },
+          "audio": { "type": "ref", "ref": "#audioRef" },
+          "title": { "type": "string", "maxLength": 1200, "maxGraphemes": 300 },
+          "titleBy": { "type": "string", "knownValues": ["auto", "you"] },
+          "place": { "type": "string", "knownValues": ["inbox", "kept", "done"] },
+          "levels": { "type": "array", "maxLength": 600, "description": "Loudness through the take, evenly spaced.", "items": { "type": "integer", "minimum": 0, "maximum": 100 } },
+          "marks": { "type": "array", "maxLength": 500, "description": "Moments marked while recording, in milliseconds.", "items": { "type": "integer", "minimum": 0 } },
+          "transcript": { "type": "ref", "ref": "dev.antiphony.audio.transcript" },
+          "sharedWith": { "type": "array", "maxLength": 50, "items": { "type": "ref", "ref": "#person" } }
+        }
+      }
+    },
+    "audioRef": {
+      "type": "object",
+      "description": "The recording's record. Its address may be a space URI, so this isn't com.atproto.repo.strongRef.",
+      "required": ["uri", "cid"],
+      "properties": { "uri": { "type": "string", "maxLength": 2048 }, "cid": { "type": "string", "format": "cid" } }
+    },
+    "person": {
+      "type": "object",
+      "required": ["did", "handle"],
+      "properties": { "did": { "type": "string", "format": "did" }, "handle": { "type": "string", "maxLength": 253 } }
+    }
+  }
+}

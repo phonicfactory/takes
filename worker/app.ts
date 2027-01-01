@@ -1,0 +1,171 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { AUDIO_POST } from "../shared/nsid";
+import { AUDIO_TYPES, MAX_AUDIO_BYTES, DidSchema, MAX_DURATION_MS, NoteSchema, StrongRefSchema, TakeId, type StoredNote } from "../shared/note";
+import { grantsScope } from "@phonicfactory/atproto-cf-auth/spaces";
+import { ApiError } from "./errors";
+import type { PdsSession } from "./pds";
+import { endSharing, findPerson, share, SHARE_SCOPE, unshare, type SharedTakes } from "./sharing";
+import { Vault } from "./vault";
+import type { Transcriber } from "./transcriber";
+
+/** Everything the routes need from outside, so tests run with no credentials. */
+export interface Services {
+  auth: {
+    handle(request: Request): Promise<Response | null>;
+    getOAuthSession(request: Request): Promise<PdsSession | null>;
+  };
+  transcriber: Transcriber | null;
+  shared: SharedTakes;
+  title: ((text: string) => Promise<string | null>) | null;
+  didDocument: object | null;
+}
+
+const AudioQuery = z.object({
+  durationMs: z.coerce.number().int().min(0).max(MAX_DURATION_MS + 60_000),
+  createdAt: z.iso.datetime(),
+});
+
+export function createApp(servicesFor: (c: Context) => Services | Promise<Services>) {
+  const app = new Hono();
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) {
+      if (err.code === "upstream") console.error(err.message);
+      return c.json({ error: err.code }, err.status);
+    }
+    if (err instanceof z.ZodError) return c.json({ error: "bad_request" }, 400);
+    console.error(err instanceof Error ? err.name : "unknown error");
+    return c.json({ error: "upstream" }, 502);
+  });
+
+  app.get("/.well-known/did.json", async (c) => {
+    const doc = (await servicesFor(c)).didDocument;
+    return doc ? c.json(doc) : c.notFound();
+  });
+
+  app.all("/auth/*", async (c) => (await (await servicesFor(c)).auth.handle(c.req.raw)) ?? c.notFound());
+
+  app.use("/api/*", async (c, next) => {
+    c.header("cache-control", "no-store");
+    // The cookie is SameSite=Lax; this refuses writes from a page on a sibling domain too.
+    const origin = c.req.header("origin");
+    if (c.req.method !== "GET" && origin !== new URL(c.req.url).origin) throw new ApiError("bad_request", "cross-origin write");
+    await next();
+  });
+
+  const session = async (c: Context): Promise<PdsSession> => {
+    const found = await (await servicesFor(c)).auth.getOAuthSession(c.req.raw).catch(() => null);
+    if (!found) throw new ApiError("signed_out");
+    return found;
+  };
+  const vault = async (c: Context) => Vault.open(await session(c));
+  const id = (c: Context) => TakeId.parse(c.req.param("id"));
+
+  const mayShare = async (found: PdsSession) => {
+    const { scope } = await found.getTokenInfo().catch(() => {
+      throw new ApiError("signed_out");
+    });
+    return grantsScope(scope, SHARE_SCOPE, found.did);
+  };
+  const sharer = async (c: Context) => {
+    const found = await session(c);
+    if (!(await mayShare(found))) throw new ApiError("no_vault", "share scope not granted");
+    return found;
+  };
+
+  app.get("/api/takes", async (c) => c.json(await (await vault(c)).listNotes(c.req.query("cursor"))));
+
+  app.put("/api/takes/:id", async (c) => {
+    await (await vault(c)).saveNote(id(c), NoteSchema.parse(await c.req.json()));
+    return c.body(null, 204);
+  });
+
+  app.delete("/api/takes/:id", async (c) => {
+    const take = id(c);
+    const found = await session(c);
+    const box = await Vault.open(found);
+    const { transcriber } = await servicesFor(c);
+    if (await mayShare(found)) await endSharing(found, take);
+    // Antiphony's copy first: if this fails, the whole delete is tried again.
+    await transcriber?.forget(box.uri(AUDIO_POST, take));
+    await box.deleteAudio(take);
+    await box.saveNote(take, { deleted: true, updatedAt: new Date().toISOString() } satisfies StoredNote);
+    return c.body(null, 204);
+  });
+
+  app.post("/api/takes/:id/people", async (c) => {
+    const take = id(c);
+    const { handle, note } = z.object({ handle: z.string().min(1).max(253), note: NoteSchema }).parse(await c.req.json());
+    const found = await sharer(c);
+    const person = await findPerson(found, handle);
+    const res = await (await Vault.open(found)).loadAudio(take);
+    await share(found, take, person, { bytes: await res.arrayBuffer(), mimeType: note.mimeType, durationMs: note.durationMs, createdAt: note.createdAt }, note);
+    return c.json(person);
+  });
+
+  app.delete("/api/takes/:id/people/:did", async (c) => {
+    const take = id(c);
+    await unshare(await sharer(c), take, DidSchema.parse(c.req.param("did")));
+    return c.body(null, 204);
+  });
+
+  app.get("/api/shared/:did/:id", async (c) => {
+    const [owner, take] = [DidSchema.parse(c.req.param("did")), id(c)];
+    return c.json(await (await servicesFor(c)).shared.note(await sharer(c), owner, take));
+  });
+
+  app.get("/api/shared/:did/:id/audio", async (c) => {
+    const [owner, take] = [DidSchema.parse(c.req.param("did")), id(c)];
+    const { bytes, mimeType } = await (await servicesFor(c)).shared.audio(await sharer(c), owner, take);
+    return c.body(new Uint8Array(bytes), 200, { "content-type": mimeType, "x-content-type-options": "nosniff" });
+  });
+
+  app.put("/api/takes/:id/audio", async (c) => {
+    const take = id(c);
+    const { durationMs, createdAt } = AudioQuery.parse(c.req.query());
+    const mimeType = z.enum(AUDIO_TYPES).parse(c.req.header("content-type"));
+    if (Number(c.req.header("content-length") ?? 0) > MAX_AUDIO_BYTES + 1024 * 1024) throw new ApiError("too_big");
+    const box = await vault(c);
+    const bytes = await c.req.arrayBuffer();
+    if (bytes.byteLength === 0) throw new ApiError("bad_request", "empty audio");
+    if (bytes.byteLength > MAX_AUDIO_BYTES + 1024 * 1024) throw new ApiError("too_big");
+    return c.json(await box.saveAudio(take, { bytes, mimeType, durationMs, createdAt }));
+  });
+
+  app.get("/api/takes/:id/audio", async (c) => {
+    const take = id(c);
+    const res = await (await vault(c)).loadAudio(take);
+    const type = z.enum(AUDIO_TYPES).safeParse(res.headers.get("content-type")?.split(";")[0]);
+    if (!type.success) throw new ApiError("upstream", "stored audio has an unexpected type");
+    return c.body(res.body ?? "", 200, { "content-type": type.data, "x-content-type-options": "nosniff" });
+  });
+
+  app.post("/api/takes/:id/transcript", async (c) => {
+    const take = id(c);
+    const { transcriber } = await servicesFor(c);
+    const box = await vault(c);
+    const { cid } = StrongRefSchema.pick({ cid: true }).parse(await c.req.json());
+    if (!transcriber) return c.json({ status: "unavailable" });
+    // The address is worked out here, so nobody can point Antiphony at another record.
+    await transcriber.start({ uri: box.uri(AUDIO_POST, take), cid }, await box.delegate());
+    return c.json({ status: "pending" });
+  });
+
+  app.get("/api/takes/:id/transcript", async (c) => {
+    const take = id(c);
+    const { transcriber } = await servicesFor(c);
+    const box = await vault(c);
+    return c.json(transcriber ? await transcriber.read(box.uri(AUDIO_POST, take)) : { status: "unavailable" });
+  });
+
+  app.post("/api/title", async (c) => {
+    await session(c);
+    const { text } = z.object({ text: z.string().min(1).max(100_000) }).parse(await c.req.json());
+    const { title } = await servicesFor(c);
+    // A title is a nicety. The app has its own way to make one.
+    return c.json({ title: title ? await title(text).catch(() => null) : null });
+  });
+
+  return app;
+}

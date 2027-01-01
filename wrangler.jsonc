@@ -1,0 +1,26 @@
+{
+  // One Worker: the app's static files, and the few routes that act on a signed-in
+  // person's account. Takes stores no recordings here.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "takes",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "takes.phonicfactory.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/.well-known/did.json"]
+  },
+  // Sign-in sessions only. The id is filled in when the database is created (README, "Deploying").
+  "d1_databases": [{ "binding": "DB", "database_name": "takes", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "AUTH_LOCK", "class_name": "AuthLock" }] },
+  "migrations": [{ "tag": "atproto-cf-auth-lock-v1", "new_sqlite_classes": ["AuthLock"] }],
+  // Logs without request URLs: sign-in callbacks carry codes.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+  "vars": { "TAKES_DID": "did:web:takes.phonicfactory.com" }
+  // Secrets: SESSION_SECRET (required), OAUTH_PRIVATE_KEY, ANTIPHONY_SERVICE_AUTH_KEY. See README.
+}
