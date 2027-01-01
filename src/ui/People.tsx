@@ -23,7 +23,7 @@ export function People({ library, take, say }: { library: Library; take: Take; s
           <li key={did}>
             <strong>{handle}</strong>
             <button
-              className="link"
+             type="button" className="link"
               onClick={() =>
                 void navigator.clipboard.writeText(sharedLink(take)).then(
                   () => say("Link copied. Only people on this list can open it."),
@@ -33,7 +33,7 @@ export function People({ library, take, say }: { library: Library; take: Take; s
             >
               Copy link
             </button>
-            <button className="link" disabled={busy} onClick={() => void stop(did, handle)}>
+            <button type="button" className="link" disabled={busy} onClick={() => void stop(did, handle)}>
               Stop sharing
             </button>
           </li>

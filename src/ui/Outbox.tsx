@@ -72,7 +72,7 @@ export function Outbox({ library, snapshot, say }: Props) {
       facts: <span className="facts">Being sent from another device</span>,
       body: (
         <div className="routes">
-          <button className="button" onClick={() => void library.change(take.id, { visibility: "draft" })}>
+          <button type="button" className="button" onClick={() => void library.change(take.id, { visibility: "draft" })}>
             Move back to Drafts
           </button>
         </div>
@@ -81,7 +81,7 @@ export function Outbox({ library, snapshot, say }: Props) {
   ];
 
   return (
-    <Shelf title="Outbox" library={library} items={items} empty={{ title: "All sent", hint: "Takes wait here until they’ve gone." }}>
+    <Shelf title="Outbox" library={library} items={items} empty={{ title: sent.length > 0 ? "All sent" : "Nothing waiting", hint: "Takes wait here until they’ve gone." }}>
       <Fold name="sent" title="Sent log" count={sent.length}>
         {sent.length === 0 ? (
           <p className="empty">Nothing sent yet.</p>
@@ -119,11 +119,11 @@ function EdgeActions({ library, edge, take, say }: { library: Library; edge: Edg
   return (
     <div className="routes">
       {(failed || manual) && (
-        <button className="button primary" disabled={busy} onClick={() => void act()}>
+        <button type="button" className="button primary" disabled={busy} onClick={() => void act()}>
           {failed ? "Retry" : edge.destination === "task" ? "Copy task" : "Send"}
         </button>
       )}
-      <button className="button" disabled={busy} onClick={() => void back()}>
+      <button type="button" className="button" disabled={busy} onClick={() => void back()}>
         Move back to Drafts
       </button>
     </div>
@@ -151,12 +151,12 @@ function Receipt({ library, edge, take, say }: { library: Library; edge: Edge; t
       </span>
       <span className="receipt-do">
         {edge.destination === "person" && open && (
-          <button className="link" onClick={copyLink}>
+          <button type="button" className="link" onClick={copyLink}>
             Copy link
           </button>
         )}
         <button
-          className="link"
+         type="button" className="link"
           onClick={() => void library.clearReceipt(edge).then(() => say("Receipt removed. What you sent is still sent."))}
           aria-label={`Remove the receipt for ${nameOf(take)}`}
         >

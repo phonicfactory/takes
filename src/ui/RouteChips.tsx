@@ -46,7 +46,7 @@ export function RouteChips({ library, take, all = false, onRouted }: Props) {
         {suggested(take)
           .slice(0, all ? 3 : 2)
           .map((destination, i) => (
-            <button key={destination} className="chip" data-first={i === 0 || undefined} aria-expanded={destination === "person" ? naming : undefined} onClick={chips[destination].act}>
+            <button type="button" key={destination} className="chip" data-first={i === 0 || undefined} aria-expanded={destination === "person" ? naming : undefined} onClick={chips[destination].act}>
               <Icon name={chips[destination].icon} />
               {chips[destination].label}
             </button>
@@ -67,7 +67,7 @@ export function RouteChips({ library, take, all = false, onRouted }: Props) {
             }}
             required
           />
-          <button className="button">Share</button>
+          <button type="submit" className="button">Share</button>
           {wrong && (
             <p className="small" role="alert">
               That isn’t a whole handle. It looks like them.bsky.social.

@@ -18,7 +18,11 @@ sessionStorage.removeItem(AFTER_SIGN_IN);
 if (authError) location.hash = "account";
 else if (next) location.hash = next;
 
-Library.open().then(
+// Loaded only when asked for.
+const demo = new URLSearchParams(location.search).get("demo") === "1";
+const opening: Promise<Library> = demo ? import("./demo/library").then(({ DemoLibrary }) => DemoLibrary.open()) : Library.open();
+
+opening.then(
   (library) =>
     root.render(
       <StrictMode>

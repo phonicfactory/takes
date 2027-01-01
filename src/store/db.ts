@@ -44,6 +44,7 @@ export class TakeDb {
   get = (id: string) => this.db.get("takes", id);
   edges = () => this.db.getAll("edges");
   put = async (take: Take): Promise<void> => void (await this.db.put("takes", take));
+  putEdge = async (edge: Edge): Promise<void> => void (await this.db.put("edges", edge));
   close = () => this.db.close();
 
   private async write<T>(work: (tx: Write) => Promise<T>): Promise<T> {

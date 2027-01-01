@@ -65,7 +65,7 @@ export function TakeCard({ take, facts, status, onOpen }: { take: Take; facts: R
   return (
     <li className="card" data-colour={colourOf(take.id)} data-status={status}>
       {onOpen ? (
-        <button className="card-button" onClick={onOpen} aria-expanded={false}>
+        <button type="button" className="card-button" onClick={onOpen} aria-expanded={false}>
           {inside}
         </button>
       ) : (

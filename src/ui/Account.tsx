@@ -2,13 +2,14 @@ import { AuthError, HANDLE_INPUT_ATTRIBUTES } from "@phonicfactory/atproto-cf-au
 import { useState, type SubmitEvent } from "react";
 import { SYNC_PROBLEMS } from "../lib/problems";
 import type { Library, Snapshot } from "../store/library";
+import { isUnsaved } from "../store/take";
 
 export function Account({ library, snapshot, authError }: { library: Library; snapshot: Snapshot; authError: string | null }) {
   const { user, problem, takes, syncing } = snapshot;
   const [handle, setHandle] = useState(user?.handle ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authError);
-  const unsaved = takes.filter((take) => take.dirty || take.parts.some(({ audioRef, blocked }) => !audioRef && !blocked)).length;
+  const unsaved = takes.filter(isUnsaved).length;
 
   // Also when they're signed in without private storage: an account made during sign-up is never asked for it.
   const asking = !user || problem === "signed_out" || problem === "no_vault";
@@ -49,7 +50,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
               If you sign out now, {unsaved === 1 ? "that take stays" : "those takes stay"} here, hidden, until you sign in again.
             </p>
           )}
-          <button className="button" onClick={() => void library.signOut()}>
+          <button type="button" className="button" onClick={() => void library.signOut()}>
             Sign out
           </button>
         </>
@@ -60,7 +61,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
           <form onSubmit={submit}>
             <label htmlFor="handle">Your Bluesky handle</label>
             <input id="handle" className="field" {...HANDLE_INPUT_ATTRIBUTES} placeholder="you.bsky.social" value={handle} onChange={(event) => setHandle(event.target.value)} required />
-            <button className="button primary" disabled={busy}>
+            <button type="button" className="button primary" disabled={busy}>
               {busy ? "Opening…" : "Sign in"}
             </button>
           </form>
@@ -69,7 +70,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
               {error}
             </p>
           )}
-          <button className="link" disabled={busy} onClick={() => void go(() => library.auth.signUp({ returnTo: "/" }))}>
+          <button type="button" className="link" disabled={busy} onClick={() => void go(() => library.auth.signUp({ returnTo: "/" }))}>
             Make an account
           </button>
         </>

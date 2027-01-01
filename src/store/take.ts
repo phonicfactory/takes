@@ -154,6 +154,9 @@ const editable = (note: Note) => ({
 /** Takes nobody has claimed, and the signed-in person's. Never another account's. */
 export const visibleTo = (did: string | null) => (take: Take) => !take.deleted && readyParts(take).length > 0 && (take.owner === null || take.owner === did);
 
+/** Something about it isn't in its owner's account yet, and could be. */
+export const isUnsaved = (take: Take) => take.dirty || take.parts.some(({ audioRef, blocked }) => !audioRef && !blocked);
+
 /** A take's parts as one recording, for showing and playing. */
 export interface Whole {
   durationMs: number;

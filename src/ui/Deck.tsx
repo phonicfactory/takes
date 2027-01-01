@@ -68,7 +68,7 @@ export function Deck({ library, owner, number, continuing, onRecording, onSaved 
           {recording ? "Recording" : status === "recorded" ? "Saving" : "Ready"}
         </p>
       </header>
-      <Offline />
+      <Offline demo={library.demo} />
 
       <div className="stage">
         {recorder.trouble ? (
@@ -77,7 +77,7 @@ export function Deck({ library, owner, number, continuing, onRecording, onSaved 
             <a className="button" href={URL.createObjectURL(recorder.trouble.audio)} download={recorder.trouble.name}>
               Download the take
             </a>
-            <button className="link" onClick={recorder.dismiss}>
+            <button type="button" className="link" onClick={recorder.dismiss}>
               I’ve got it
             </button>
           </div>
@@ -109,9 +109,9 @@ export function Deck({ library, owner, number, continuing, onRecording, onSaved 
 
       <div className="controls">
         <button
-          className="record"
+         type="button" className="record"
           data-recording={recording || undefined}
-          disabled={status === "recorded"}
+          disabled={status === "recorded" || library.demo}
           onPointerDown={press}
           onPointerUp={release}
           onPointerCancel={release}
@@ -123,12 +123,12 @@ export function Deck({ library, owner, number, continuing, onRecording, onSaved 
           <span>{recording ? "Stop" : "Record"}</span>
         </button>
         {recording ? (
-          <button className="button mark" onClick={recorder.mark}>
+          <button type="button" className="button mark" onClick={recorder.mark}>
             <Icon name="mark" />
             Mark{recorder.marks.length > 0 && <span className="count">{recorder.marks.length}</span>}
           </button>
         ) : (
-          <p className="hint">Tap to record. Or hold, and let go to stop.</p>
+          <p className="hint">{library.demo ? "Recording is off in the demo." : "Tap to record. Or hold, and let go to stop."}</p>
         )}
       </div>
     </section>
