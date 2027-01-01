@@ -3,9 +3,9 @@ import type { Edge } from "../store/edge";
 import { startPart, startTake, type Part, type Take } from "../store/take";
 import { speech } from "./speech";
 
-/** Nobody's. `.invalid` can never be a real address. */
-export const DEMO_USER = { did: "did:web:demo.invalid", handle: "you.demo.invalid" };
-const ADA = { did: "did:web:ada.demo.invalid", handle: "ada.demo.invalid" };
+/** Nobody's. `.invalid` and `.example` can never be real addresses. */
+export const DEMO_USER = { did: "did:web:demo.invalid", handle: "you.example" };
+const ADA = { did: "did:web:ada.demo.invalid", handle: "ada.example" };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -57,9 +57,9 @@ export function demoTakes(now = Date.now()): { takes: Take[]; edges: Edge[] } {
       take("3jdemo2filedd", 50 * HOUR, "A note to keep. 2 The garden gets light 1 from *six until about ten.", { title: "Light in the garden", visibility: "filed" }),
     ],
     edges: [
-      edge("3ldemo2edgefl", "3jdemo2failed", "person", "nobody.demo.invalid", 5 * HOUR, { status: "failed", lastError: "no_such_person" }),
+      edge("3ldemo2edgefl", "3jdemo2failed", "person", "nobody.example", 5 * HOUR, { status: "failed", lastError: "no_such_person" }),
       edge("3ldemo2edgesn", "3jdemo2sendng", "person", ADA.handle, MINUTE, { status: "sending" }),
-      edge("3ldemo2edgeqd", "3jdemo2sendng", "person", "sam.demo.invalid", MINUTE, { status: "queued" }),
+      edge("3ldemo2edgeqd", "3jdemo2sendng", "person", "sam.example", MINUTE, { status: "queued" }),
       edge("3ldemo2edgetk", "3jdemo2tasked", "task", "", HOUR, { status: "staged" }),
       ...[sentTo, sentTask].map(({ id, destination, targetRef, createdAt, dispatchedAt }) => ({ ...edge(id, "3jdemo2sentit", destination, targetRef, 0, { status: "sent" }), createdAt, dispatchedAt })),
     ],

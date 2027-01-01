@@ -425,6 +425,11 @@ await check("the demo shows every state, and leaves real takes and the account a
   await demo.locator('[data-status="failed"]').waitFor({ state: "detached" });
   await demo.locator(".to-deck").click();
   assert.ok(await record(demo).isDisabled());
+  await demo.getByRole("link", { name: "Account" }).click();
+  await demo.getByRole("link", { name: "Leave the demo" }).waitFor();
+  assert.equal(await demo.getByText(/signed in/i).count(), 0);
+  await shot(demo, "24-demo-account");
+  await demo.locator(".to-deck").click();
   await shot(demo, "23-demo-deck");
   await demo.waitForTimeout(1500);
   assert.deepEqual(calls, []);
@@ -452,6 +457,40 @@ await check("signing out puts the account's takes away", async () => {
   await p.getByRole("button", { name: "Sign out" }).click();
   await p.getByRole("heading", { name: "Sign in" }).waitFor();
   await shot(p, "9-sign-in");
+  // Stands in for Bluesky's search.
+  await p.route("https://public.api.bsky.app/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { actors: [{ did: "did:plc:ada", handle: "ada.test", displayName: "Ada" }, { did: "did:plc:adam", handle: "adam.test" }] },
+    }),
+  );
+  const asked = [];
+  await p.route("**/auth/login", (route) => {
+    asked.push(route.request().postDataJSON().handle);
+    return route.fulfill({ status: 502, json: { error: "authorize_failed" } });
+  });
+  const handle = p.getByRole("combobox");
+  const askedFor = async (expected) => {
+    await p.getByRole("alert").waitFor();
+    assert.equal(asked.pop(), expected);
+  };
+  await handle.fill("ada");
+  await p.getByRole("option").nth(1).waitFor();
+  await shot(p, "10-suggestions");
+  await p.getByRole("option", { name: /^Ada/ }).tap();
+  await askedFor("ada.test");
+  await handle.fill("ad");
+  await p.getByRole("option").nth(1).waitFor();
+  await handle.press("ArrowDown");
+  await handle.press("ArrowDown");
+  await handle.press("Enter");
+  await askedFor("adam.test");
+  await handle.fill("sam.test");
+  await p.getByRole("option").first().waitFor();
+  await handle.press("Escape");
+  await p.getByRole("option").first().waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Sign in", exact: true }).click();
+  await askedFor("sam.test");
   await p.getByRole("link", { name: "Back to Drafts" }).click();
   assert.equal(await cards(p).count(), 0);
 });

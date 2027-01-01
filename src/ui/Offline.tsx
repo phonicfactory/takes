@@ -6,7 +6,7 @@ export function Offline({ demo }: { demo: boolean }) {
   if (demo) {
     return (
       <p className="offline">
-        Demo. Nothing here is real, saved or sent. <a href="/">Leave</a>
+        Demo, with made-up takes. <a href="/">Leave</a>
       </p>
     );
   }
