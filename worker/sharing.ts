@@ -5,11 +5,11 @@ import { SpaceReader } from "@atproto/lex-space";
 import type { DidString, NsidString, SpaceRefString } from "@atproto/syntax";
 import { spaceScope, spaceUri } from "@phonicfactory/atproto-cf-auth/spaces";
 import { z } from "zod";
-import { AUDIO_TYPES, MAX_AUDIO_BYTES, NoteSchema, type Note, type NotePart, type Person } from "../shared/note";
+import { MAX_AUDIO_BYTES, NoteSchema, type Note, type NotePart, type Person } from "../shared/note";
 import { AUDIO_POST, NOTE, SHARED_SPACE } from "../shared/nsid";
 import { ApiError } from "./errors";
 import { AUDIO_TIMEOUT_MS, call, json, PdsError, query, type PdsSession } from "./pds";
-import { AudioRecord, putAudio, putRecord } from "./vault";
+import { AudioRecord, audioType, putAudio, putRecord } from "./vault";
 
 /** Making shared spaces in your own account, and reading the ones you've been let into. */
 export const SHARE_SCOPE = spaceScope({
@@ -91,7 +91,7 @@ export function sharedTakes(fetchImpl: typeof fetch = (input, init) => fetch(inp
         const reader = open(session, owner, id);
         const { embed } = AudioRecord.shape.value.parse(await record(reader, AUDIO_POST, owner, part));
         const { body, headers } = await reader.getBlob({ repo: owner as DidString, cid: embed.audio.ref.$link });
-        return { bytes: body, mimeType: z.enum(AUDIO_TYPES).parse(headers.get("content-type")?.split(";")[0]) };
+        return { bytes: body, mimeType: audioType(headers.get("content-type")) };
       }),
   };
 }

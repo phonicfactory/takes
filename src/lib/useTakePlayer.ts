@@ -77,6 +77,7 @@ export function useTakePlayer(source: { sound(take: Take, part: Part): Promise<B
       } catch (err) {
         if (turn !== wanted.current || (err instanceof DOMException && err.name === "AbortError")) return;
         // Not allowed without a tap: it's paused, and Play still works.
+        setPlaying(false);
         setStatus(err instanceof DOMException && err.name === "NotAllowedError" ? "idle" : "failed");
       }
     },
@@ -99,7 +100,10 @@ export function useTakePlayer(source: { sound(take: Take, part: Part): Promise<B
         if (sounding !== el) sounding?.pause();
         sounding = el;
       },
-      pause: () => setPlaying(false),
+      // Browsers also pause at the end of each part. `ended` decides what that means.
+      pause: () => {
+        if (!el.ended) setPlaying(false);
+      },
       timeupdate: () => {
         // Changing what's in the element resets it to 0 for a moment.
         if (!el.seeking && el.readyState > 0) setAtMs(position().before + Math.round(el.currentTime * 1000));
@@ -107,6 +111,7 @@ export function useTakePlayer(source: { sound(take: Take, part: Part): Promise<B
       ended: () => {
         const { parts, index, before } = position();
         if (index >= 0 && index < parts.length - 1) void go(before + parts[index]!.durationMs, true);
+        else setPlaying(false);
       },
     };
     for (const [type, listener] of Object.entries(on)) el.addEventListener(type, listener);

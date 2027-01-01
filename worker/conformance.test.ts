@@ -25,8 +25,10 @@ const origin = "https://takes.test";
 const part: NotePart = { id: ID, createdAt: at, durationMs: 1000, mimeType: "audio/webm", levels: [1, 50], marks: [10] };
 const note: Note = { createdAt: at, updatedAt: at, visibility: "filed", title: "A take", parts: [part, { ...part, id: MORE }] };
 // Starts as WebM does: hosts look at the bytes as well as the label.
-const sound = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 2, 3, 4]);
-const moreSound = new Uint8Array([...sound, 5, 6]);
+// The start of real recordings from Chrome, because account hosts look at the bytes to decide what type they are.
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const sound = fromBase64("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAuAEU2bdLlNu4tTq4QVSalmU6yBbk27i1OrhBZUrmtTrIGTTbuLU6uEH0O2dVOsgddN");
+const moreSound = fromBase64("AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMnZwMDltcDQxAAACXW1vb3YAAAB4bXZoZAEAAAAAAAAA512YFwAAAADnXZgXAAAD6AAAAAAAAAJtAAEAAAEAAAAAAAAA");
 
 describe.skipIf(!DEV_ENV)("against the reference account host", () => {
   let plc: Host;
@@ -70,7 +72,7 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
       didDocument: null,
     };
     const res = await createApp(() => services).request(`${origin}${path}`, { method, headers: { origin, "content-type": type }, ...(body === undefined ? {} : { body }) });
-    return { status: res.status, bytes: new Uint8Array(await res.clone().arrayBuffer()), json: (await res.json().catch(() => null)) as never };
+    return { status: res.status, type: res.headers.get("content-type"), bytes: new Uint8Array(await res.clone().arrayBuffer()), json: (await res.json().catch(() => null)) as never };
   };
 
   beforeAll(async () => {
@@ -86,15 +88,16 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
   });
 
   it("keeps a take: sound, note, retries, the list, and the sound back", async () => {
-    const upload = (id = ID, bytes = sound) => call(me, "PUT", `/api/parts/${id}/audio?durationMs=1000&createdAt=${at}`, bytes, "audio/webm");
+    const upload = (id = ID, bytes = sound, type = "audio/webm") => call(me, "PUT", `/api/parts/${id}/audio?durationMs=1000&createdAt=${at}`, bytes, type);
     const first = await upload();
     expect(first).toMatchObject({ status: 200, json: { cid: expect.any(String) } });
     expect((first.json as { uri: string }).uri).toContain(`/${AUDIO_POST}/${ID}`);
     expect((await upload()).json).toEqual(first.json);
-    expect((await upload(MORE, moreSound)).status).toBe(200);
+    expect((await upload(MORE, moreSound, "audio/mp4")).status).toBe(200);
     expect((await call(me, "PUT", `/api/takes/${ID}`, JSON.stringify(note))).status).toBe(204);
     expect((await call(me, "GET", "/api/takes")).json).toEqual({ notes: [{ id: ID, note }] });
-    expect((await call(me, "GET", `/api/parts/${ID}/audio`)).bytes).toEqual(sound);
+    expect(await call(me, "GET", `/api/parts/${ID}/audio`)).toMatchObject({ bytes: sound, type: "audio/webm" });
+    expect(await call(me, "GET", `/api/parts/${MORE}/audio`)).toMatchObject({ bytes: moreSound, type: "audio/mp4" });
     expect((await call(me, "POST", `/api/parts/${ID}/transcript`, JSON.stringify({ cid: "c" }))).json).toEqual({ status: "pending" });
   });
 

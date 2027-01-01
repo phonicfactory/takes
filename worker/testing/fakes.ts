@@ -48,7 +48,8 @@ export class FakePds implements PdsSession {
       }
       case "com.atproto.repo.uploadBlob": {
         const bytes = init!.body as ArrayBuffer;
-        const type = new Headers(init!.headers).get("content-type")!;
+        // As real hosts do: they go by the bytes, and call any WebM or MP4 a video.
+        const type = new Headers(init!.headers).get("content-type")!.replace(/^audio\/(webm|mp4)/, "video/$1");
         const cid = `blob${await digest(bytes)}`;
         this.blobs.set(cid, { bytes, type });
         return Response.json({ blob: { $type: "blob", ref: { $link: cid }, mimeType: type, size: bytes.byteLength } });
