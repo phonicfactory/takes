@@ -271,6 +271,7 @@ await check("a failure is pinned on top with two ways out, and a retry sends not
   await p.getByText("All sent", { exact: true }).waitFor();
   await shot(p, "18-sent-log");
   await p.reload();
+  await p.locator(".receipt").nth(1).waitFor();
   assert.equal(await p.locator(".receipt").count(), 2);
   await p.locator(".receipt").first().getByRole("button", { name: "Play" }).click();
   await p.locator(".receipt").first().getByRole("button", { name: "Pause" }).click();
