@@ -14,8 +14,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/auth/*", "/.well-known/did.json"]
   },
-  // Sign-in sessions only. The id is filled in when the database is created (README, "Deploying").
-  "d1_databases": [{ "binding": "DB", "database_name": "takes", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  // Sign-in sessions only. The id isn't a secret.
+  "d1_databases": [{ "binding": "DB", "database_name": "takes", "database_id": "02f2c367-2fce-4126-8bea-97b61eb1681b" }],
   "ai": { "binding": "AI" },
   "durable_objects": { "bindings": [{ "name": "AUTH_LOCK", "class_name": "AuthLock" }] },
   "migrations": [{ "tag": "atproto-cf-auth-lock-v1", "new_sqlite_classes": ["AuthLock"] }],

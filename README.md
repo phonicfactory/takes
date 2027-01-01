@@ -12,7 +12,7 @@ in *your* account, written down, and given a title.
 - **Outbox** shows what's on its way, what failed, and a log of what was sent: shared with a
   person, made into a task, or handed to another app as a copy.
 
-**Status:** built and tested, not deployed.
+**Live at** [takes.phonicfactory.com](https://takes.phonicfactory.com).
 
 ## How it works
 
@@ -81,17 +81,25 @@ DEV_ENV_PATH=/tmp/devenv/node_modules/@atproto/dev-env npx vitest run worker/con
 
 ## Deploying
 
-Once, in order:
+Merging to `main` deploys, once CI is green (`.github/workflows/deploy.yml`). The workflow then
+checks that the live site is the new build. To go back: `npx wrangler rollback`.
+
+It needs two settings in this repo, under Settings > Secrets and variables > Actions:
+
+- the secret `CLOUDFLARE_API_TOKEN`, made from Cloudflare's "Edit Cloudflare Workers" template,
+  with D1: Edit added
+- the variable `CLOUDFLARE_ACCOUNT_ID`
+
+Everything below is already done. To start again in another account, in this order:
 
 1. Create the D1 database and put its id in `wrangler.jsonc`:
    `npx wrangler d1 create takes`
-2. Set `SESSION_SECRET` (`openssl rand -base64 32`) with `npx wrangler secret put SESSION_SECRET`.
+2. Set `SESSION_SECRET`: `openssl rand -base64 32 | npx wrangler secret put SESSION_SECRET`
 3. Make a service key and save it without printing it:
    `node scripts/new-key.mjs | npx wrangler secret put ANTIPHONY_SERVICE_AUTH_KEY`. Its public half appears at `/.well-known/did.json`.
 4. The same again, separately, for `OAUTH_PRIVATE_KEY`. Without it, sign-ins end much sooner.
 5. Add `did:web:takes.phonicfactory.com` to Antiphony's `ANTIPHONY_ALLOWED_APP_DIDS`.
    Takes registers itself on its first call.
-6. `npm run deploy`
 
 Without step 3 or 5 everything works except the words, and the app says so.
 
