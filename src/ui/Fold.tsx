@@ -13,7 +13,7 @@ export function Fold({ name, title, count, children }: { name: string; title: st
   return (
     <section className="fold" data-open={open || undefined}>
       <h3>
-        <button onClick={toggle} aria-expanded={open} aria-controls={`fold-${name}`}>
+        <button type="button" onClick={toggle} aria-expanded={open} aria-controls={`fold-${name}`}>
           <Icon name="fold" />
           {title} <span className="count">{count}</span>
         </button>

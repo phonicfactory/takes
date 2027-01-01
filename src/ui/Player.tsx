@@ -5,7 +5,7 @@ import { HalftoneStrip } from "./HalftoneStrip";
 import { Icon } from "./Icon";
 
 export const PlayButton = ({ player }: { player: TakePlayer }) => (
-  <button className="play" onClick={player.toggle} aria-label={player.playing ? "Pause" : "Play"} aria-busy={player.loading || undefined}>
+  <button type="button" className="play" onClick={player.toggle} aria-label={player.playing ? "Pause" : "Play"} aria-busy={player.loading || undefined}>
     <Icon name={player.playing ? "pause" : "play"} />
   </button>
 );

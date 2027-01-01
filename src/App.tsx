@@ -55,13 +55,17 @@ export function App({ library, authError }: { library: Library; authError: strin
   // On a wide screen the deck is always there, so the bar shows which page is beside it.
   const at = onDeck && !wide ? "deck" : shelf;
 
+  // Where it's seen: between the two sides on a wide screen, and last on a phone. Tab and screen readers follow.
+  const surfaces = <Surfaces at={at} drafts={takes.filter(({ visibility }) => visibility === "draft").length} outbox={activeCount(snapshot)} failed={edges.some(({ status }) => status === "failed")} snapshot={snapshot} />;
+
   return (
     <div className="app" data-page={onDeck ? "deck" : "shelf"} data-recording={recording || undefined}>
       <main className="deck-side">
         <Deck library={library} owner={user?.did ?? null} number={takes.length + 1} continuing={continuing ?? null} onRecording={setRecording} onSaved={showDrafts} />
       </main>
+      {wide && surfaces}
       <div className="shelf-side">
-        <Offline />
+        <Offline demo={library.demo} />
         {page === "account" ? (
           <Account library={library} snapshot={snapshot} authError={authError} />
         ) : page.startsWith("from/") ? (
@@ -74,11 +78,11 @@ export function App({ library, authError }: { library: Library; authError: strin
           <Drafts library={library} snapshot={snapshot} onRouted={routed} say={say} />
         )}
       </div>
-      <Surfaces at={at} drafts={takes.filter(({ visibility }) => visibility === "draft").length} outbox={activeCount(snapshot)} failed={edges.some(({ status }) => status === "failed")} snapshot={snapshot} />
+      {!wide && surfaces}
       <div className="toast" role="status" data-shown={toast !== null || undefined}>
         {toast?.text}
         {toast?.undo && (
-          <button className="link" onClick={() => void undo(toast.undo!)}>
+          <button type="button" className="link" onClick={() => void undo(toast.undo!)}>
             Undo
           </button>
         )}

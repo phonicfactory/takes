@@ -28,15 +28,22 @@ const SETTLE_MS = 1000;
 /** The takes on this device, and keeping them level with their owner's account. One per page. */
 export class Library {
   readonly auth = createAuthClient();
+  /** Made-up takes that go nowhere (src/demo/library.ts). */
+  readonly demo: boolean = false;
   private snapshot: Snapshot = { ready: false, takes: [], edges: [], user: remembered(), syncing: false, problem: null, recovered: 0 };
   private readonly listeners = new Set<() => void>();
-  private readonly tabs = new BroadcastChannel("takes");
+  private readonly tabs: BroadcastChannel;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private tries = 0;
   private running = false;
   private again = false;
 
-  private constructor(readonly db: TakeDb) {}
+  protected constructor(
+    readonly db: TakeDb,
+    name = "takes",
+  ) {
+    this.tabs = new BroadcastChannel(name);
+  }
 
   static async open(): Promise<Library> {
     const library = new Library(await TakeDb.open());
@@ -63,7 +70,7 @@ export class Library {
   };
   read = () => this.snapshot;
 
-  private set(change: Partial<Snapshot>) {
+  protected set(change: Partial<Snapshot>) {
     this.snapshot = { ...this.snapshot, ...change };
     for (const listener of this.listeners) listener();
   }

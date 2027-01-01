@@ -135,6 +135,7 @@ await check("signing in saves takes to the account, with words and a title in te
   server.state.user = { did: server.state.pds.did, handle: "sam.test" };
   await p.reload();
   const began = Date.now();
+  await p.getByRole("img", { name: "Saving" }).waitFor();
   await p.locator(".card-open", { hasText: "Call Sam about the boat" }).waitFor({ timeout: 10_000 });
   console.log(`     words and title after ${Date.now() - began} ms (pretend transcriber)`);
   await saved(p);
@@ -257,7 +258,7 @@ await check("a route can be undone for a few seconds", async () => {
 await check("routes made offline survive a reload and go by themselves", async () => {
   const p = phone.page;
   await surface(p, "Outbox").click();
-  await p.getByText("All sent", { exact: true }).waitFor();
+  await p.getByText("Nothing waiting", { exact: true }).waitFor();
   assert.equal(await fold(p, "Sent log").getAttribute("aria-expanded"), "false");
   await shot(p, "15-all-sent");
   await surface(p, "Drafts").click();
@@ -326,6 +327,9 @@ await check("another device gets the takes and plays one it never recorded", asy
   await desk.page.waitForTimeout(1300);
   assert.ok(Number(await desk.page.getByRole("slider").getAttribute("aria-valuenow")) >= 1);
   await shot(desk.page, "6-desktop");
+  await record(desk.page).focus();
+  await desk.page.keyboard.press("Tab");
+  assert.match(await desk.page.evaluate(() => document.activeElement.textContent), /^Drafts/, "the bar comes before the page below it");
   await surface(desk.page, "Outbox").click();
   await fold(desk.page, "Sent log").click();
   // What the phone sent, including the receipt it removed from its own log.
@@ -360,6 +364,66 @@ await check("the person it was shared with can open it, until they can't", async
   await ada.page.getByText("isn’t shared with the account").waitFor();
   await ada.context.close();
   await saved(p);
+});
+
+await check("the demo shows every state, and leaves real takes and the account alone", async () => {
+  const p = phone.page;
+  await surface(p, "Drafts").click();
+  await p.getByRole("heading", { name: "Drafts", exact: true }).waitFor();
+  // What's stored, not what's drawn: this is about the data.
+  const stored = () =>
+    p.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open("takes");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction(["takes", "edges", "audio"]);
+            const all = ["takes", "edges", "audio"].map((name) => tx.objectStore(name).getAllKeys());
+            tx.oncomplete = () => {
+              open.result.close();
+              resolve(all.map(({ result }) => result));
+            };
+          };
+        }),
+    );
+  const before = await stored();
+  const drawn = await cards(p).count();
+  const records = server.state.pds.records.size;
+  const demo = await phone.context.newPage();
+  watch(demo);
+  const calls = [];
+  demo.on("request", (request) => /\/(api|auth)\//.test(request.url()) && calls.push(request.url()));
+  await demo.goto(`${server.url}/?demo=1#drafts`);
+  await cardCount(demo, 3);
+  await shot(demo, "20-demo-drafts");
+  await demo.getByRole("button", { name: "Play" }).click();
+  await demo.getByRole("button", { name: "Pause" }).waitFor();
+  await demo.waitForFunction(() => Number(document.querySelector('[role="slider"]').getAttribute("aria-valuenow")) > 0, null, { timeout: 5000 });
+  await demo.getByRole("button", { name: "Pause" }).click();
+  await demo.locator(".card-open h3 a").click();
+  await demo.locator(".beat[data-marked]").first().waitFor();
+  await shot(demo, "21-demo-take");
+  await surface(demo, "Outbox").click();
+  await cardCount(demo, 4);
+  // Folds remember how they were left, and an earlier check may have opened this one.
+  if ((await fold(demo, "Sent log").getAttribute("aria-expanded")) !== "true") await fold(demo, "Sent log").click();
+  await demo.locator(".receipt").nth(1).waitFor();
+  assert.equal(await demo.locator(".receipt").count(), 2);
+  await shot(demo, "22-demo-outbox");
+  await demo.getByRole("button", { name: "Retry" }).click();
+  await demo.locator('[data-status="failed"]').waitFor({ state: "detached" });
+  await demo.locator(".to-deck").click();
+  assert.ok(await record(demo).isDisabled());
+  await shot(demo, "23-demo-deck");
+  await demo.waitForTimeout(1500);
+  assert.deepEqual(calls, []);
+  await demo.close();
+  await p.reload();
+  await p.getByRole("heading", { name: "Drafts", exact: true }).waitFor();
+  assert.deepEqual(await stored(), before);
+  await cardCount(p, drawn);
+  assert.equal(server.state.pds.records.size, records);
 });
 
 await check("nothing on any surface says inbox", async () => {

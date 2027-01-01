@@ -83,7 +83,7 @@ export function DraftActions({ library, take, say, onGone }: { library: Library;
           Continue
         </a>
       )}
-      <button className="link" onClick={() => void file()}>
+      <button type="button" className="link" onClick={() => void file()}>
         File
       </button>
       <Discard library={library} take={take} {...(onGone ? { onGone } : {})} />

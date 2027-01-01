@@ -5,17 +5,17 @@ export function Sure({ label, question, yes, onYes }: { label: string; question:
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
-      <button className="link" onClick={() => setAsking(true)}>
+      <button type="button" className="link" onClick={() => setAsking(true)}>
         {label}
       </button>
     );
   return (
     <p className="sure" role="alert">
       {question}
-      <button className="button danger" onClick={onYes}>
+      <button type="button" className="button danger" onClick={onYes}>
         {yes}
       </button>
-      <button className="link" onClick={() => setAsking(false)}>
+      <button type="button" className="link" onClick={() => setAsking(false)}>
         Never mind
       </button>
     </p>
