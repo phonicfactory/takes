@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SEND_PROBLEMS } from "../lib/problems";
+import { useOnline } from "../lib/useDevice";
 import { useTakePlayer } from "../lib/useTakePlayer";
 import { nameOf, textOf, toMarkdownTask, when } from "../lib/words";
 import { bySent, byUrgency, isManual, type Edge } from "../store/edge";
@@ -199,18 +200,4 @@ async function sendFile(library: Library, take: Take): Promise<Outcome> {
     // Closing the share sheet isn't a failure.
     return err instanceof DOMException && err.name === "AbortError" ? "cancelled" : "failed";
   }
-}
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  return online;
 }

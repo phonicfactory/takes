@@ -27,6 +27,6 @@ export function wordsStatus(take: Take, signedIn: boolean): string {
   return signedIn ? "Writing it down…" : "Sign in to get the words.";
 }
 
-const COLOURS = ["acid", "cobalt", "coral", "mint"] as const;
+const COLOURS = [1, 2, 3, 4] as const;
 /** The same colour every time, so a take can be found by it. */
 export const colourOf = (id: string) => COLOURS[[...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COLOURS.length];

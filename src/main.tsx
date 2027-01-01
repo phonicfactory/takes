@@ -1,7 +1,7 @@
 import "@fontsource-variable/archivo/standard.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
-import "./theme/tokens.css";
+import "./theme/field-deck.css";
 import "./ui/app.css";
 import { takeAuthError } from "@phonicfactory/atproto-cf-auth/client";
 import { StrictMode } from "react";

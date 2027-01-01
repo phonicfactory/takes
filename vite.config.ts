@@ -9,7 +9,9 @@ const offline = (): Plugin => ({
   name: "offline",
   apply: "build",
   generateBundle(_, bundle) {
-    const files = ["/", "/manifest.webmanifest", "/icon.svg", ...Object.keys(bundle).filter((file) => /\.(js|css|woff2)$/.test(file)).map((file) => `/${file}`)];
+    // Other alphabets are fetched the first time something is written in one, and kept (src/sw.js).
+    const needed = (file: string) => /\.(js|css)$/.test(file) || /-latin-(?!ext).*\.woff2$/.test(file);
+    const files = ["/", "/manifest.webmanifest", "/icon.svg", ...Object.keys(bundle).filter(needed).map((file) => `/${file}`)];
     const version = createHash("sha256").update(files.join()).update(readFileSync("index.html")).digest("hex").slice(0, 12);
     const source = readFileSync("src/sw.js", "utf8").replace("__VERSION__", version).replace('"__FILES__"', JSON.stringify(files));
     this.emitFile({ type: "asset", fileName: "sw.js", source });

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { UNDO_MS, type Edge } from "./store/edge";
+import { useWide } from "./lib/useDevice";
 import type { Library } from "./store/library";
 import { Account } from "./ui/Account";
 import { Deck } from "./ui/Deck";
 import { Drafts, isFiled } from "./ui/Drafts";
+import { Offline } from "./ui/Offline";
 import { activeCount, Outbox } from "./ui/Outbox";
 import { SharedTake } from "./ui/SharedTake";
 import { Surfaces } from "./ui/Surfaces";
@@ -23,6 +25,7 @@ export function App({ library, authError }: { library: Library; authError: strin
     },
     () => location.hash.slice(1),
   );
+  const wide = useWide();
   const [recording, setRecording] = useState(false);
   const [toast, setToast] = useState<Toast | null>(snapshot.recovered > 0 ? { text: "We saved a take that was cut off." } : null);
 
@@ -48,7 +51,9 @@ export function App({ library, authError }: { library: Library; authError: strin
   const take = named("take/");
   const continuing = named("continue/");
   const onDeck = page === "" || continuing !== undefined || recording;
-  const at = onDeck ? "deck" : page === "account" ? "account" : page === "outbox" || (take && take.visibility === "routed" && !isFiled(take, edges)) ? "outbox" : "drafts";
+  const shelf = page === "account" ? "account" : page === "outbox" || (take && take.visibility === "routed" && !isFiled(take, edges)) ? "outbox" : "drafts";
+  // On a wide screen the deck is always there, so the bar shows which page is beside it.
+  const at = onDeck && !wide ? "deck" : shelf;
 
   return (
     <div className="app" data-page={onDeck ? "deck" : "shelf"} data-recording={recording || undefined}>
@@ -56,12 +61,13 @@ export function App({ library, authError }: { library: Library; authError: strin
         <Deck library={library} owner={user?.did ?? null} number={takes.length + 1} continuing={continuing ?? null} onRecording={setRecording} onSaved={showDrafts} />
       </main>
       <div className="shelf-side">
+        <Offline />
         {page === "account" ? (
           <Account library={library} snapshot={snapshot} authError={authError} />
         ) : page.startsWith("from/") ? (
           <SharedTake key={page} address={page.slice(5)} signedIn={user !== null} />
         ) : take ? (
-          <TakeView key={take.id} library={library} take={take} home={at === "outbox" ? "outbox" : "drafts"} signedIn={user !== null} onRouted={routed} say={say} />
+          <TakeView key={take.id} library={library} take={take} home={shelf === "outbox" ? "outbox" : "drafts"} signedIn={user !== null} onRouted={routed} say={say} />
         ) : page === "outbox" ? (
           <Outbox library={library} snapshot={snapshot} say={say} />
         ) : (
