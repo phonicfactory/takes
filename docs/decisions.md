@@ -45,6 +45,10 @@ other app is out of sight.
 **A send that was cut off goes again.** The app can die between sending and hearing back. That's safe for sharing,
 because sharing twice leaves one copy. A new destination that isn't like that must handle it before it's added.
 
+**Drafts and Outbox are one page** (`src/ui/Shelf.tsx`): a stack of takes with the first one open, then a closed section.
+Each passes only its words, the line under the title, and what you can do. The bar says "Account", with a mark only when
+saving needs you; how saving is going is on the account page.
+
 **Edges stay on the device that made them; receipts travel.** Otherwise two devices could both send. Another device
 says "Being sent from another device", and shows the receipt when it's gone. Removing a receipt clears it from that
 device's log and nowhere else.

@@ -4,7 +4,7 @@ import { SYNC_PROBLEMS } from "../lib/problems";
 import type { Library, Snapshot } from "../store/library";
 
 export function Account({ library, snapshot, authError }: { library: Library; snapshot: Snapshot; authError: string | null }) {
-  const { user, problem, takes } = snapshot;
+  const { user, problem, takes, syncing } = snapshot;
   const [handle, setHandle] = useState(user?.handle ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authError);
@@ -12,6 +12,9 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
 
   // Also when they're signed in without private storage: an account made during sign-up is never asked for it.
   const asking = !user || problem === "signed_out" || problem === "no_vault";
+
+  const unsavedTakes = `${unsaved} ${unsaved === 1 ? "take is" : "takes are"} only on this device`;
+  const saving = (problem && SYNC_PROBLEMS[problem]) ?? (unsaved > 0 ? `${unsavedTakes}${syncing ? ". Saving…" : " for now."}` : syncing ? "Checking your account…" : "Everything is saved to your account.");
 
   const go = async (leave: () => Promise<void>) => {
     setBusy(true);
@@ -39,10 +42,11 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
           <p>
             Signed in as <strong>{user.handle ?? user.did}</strong>.
           </p>
+          <p role="status">{saving}</p>
           <p>Your takes are kept in a private space in your own account. Apps you haven’t allowed can’t open it.</p>
           {unsaved > 0 && (
             <p className="notice small">
-              {unsaved} {unsaved === 1 ? "take is" : "takes are"} only on this device. Sign out and {unsaved === 1 ? "it stays" : "they stay"} here, hidden, until you sign in again.
+              If you sign out now, {unsaved === 1 ? "that take stays" : "those takes stay"} here, hidden, until you sign in again.
             </p>
           )}
           <button className="button" onClick={() => void library.signOut()}>

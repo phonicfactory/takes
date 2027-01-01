@@ -1,7 +1,8 @@
+import { SYNC_PROBLEMS } from "../lib/problems";
 import type { Snapshot } from "../store/library";
 
 interface Props {
-  at: "deck" | "drafts" | "outbox";
+  at: "deck" | "drafts" | "outbox" | "account";
   drafts: number;
   outbox: number;
   failed: boolean;
@@ -11,6 +12,9 @@ interface Props {
 /** The way between the three surfaces. */
 export function Surfaces({ at, drafts, outbox, failed, snapshot: { user, syncing, problem } }: Props) {
   const here = (surface: Props["at"]) => (surface === at ? ("page" as const) : undefined);
+  // How saving is going is on the account page. Here, only what won't sort itself out.
+  const stuck = user !== null && problem !== null && SYNC_PROBLEMS[problem] !== null;
+  const sync = !user ? undefined : syncing ? "saving" : problem ? "waiting" : "saved";
   return (
     <nav className="surfaces" aria-label="Surfaces">
       <a href="#" className="to-deck" aria-current={here("deck")}>
@@ -27,8 +31,13 @@ export function Surfaces({ at, drafts, outbox, failed, snapshot: { user, syncing
           </span>
         )}
       </a>
-      <a href="#account" className="account-link" aria-label={user ? "Account" : undefined} title={user && !syncing ? (problem ? "On this device, and not in your account yet" : "In your account") : undefined}>
-        {user ? (syncing ? "Saving…" : problem ? "On device" : "Saved") : "Sign in"}
+      <a href="#account" className="account-link" aria-current={here("account")} data-sync={sync}>
+        {user ? "Account" : "Sign in"}
+        {stuck && (
+          <span className="count" data-failed role="img" aria-label="needs attention">
+            !
+          </span>
+        )}
       </a>
     </nav>
   );

@@ -57,6 +57,8 @@ a { color: inherit; }
 /* Shelves */
 .shelf, .account, .take { display: grid; gap: 1rem; align-content: start; }
 .empty { padding: 2rem 0; color: var(--ink-soft); }
+.clear { padding: 2rem 0 3rem; }
+.clear p:first-child { font-size: 2.5rem; line-height: 1.1; font-stretch: 75%; font-weight: 300; }
 .cards { display: grid; gap: 0.75rem; }
 .card { border: var(--border); border-radius: var(--radius); background: var(--paper); overflow: hidden; min-width: 0; --tab: var(--acid); }
 .card[data-colour="cobalt"] { --tab: var(--cobalt); }
@@ -98,12 +100,8 @@ a { color: inherit; }
 .fold > div:not([hidden]) { display: grid; gap: 0.75rem; padding-bottom: 1rem; }
 
 /* Outbox */
-.all-sent { padding: 20vh 0; text-align: center; font-size: 2.5rem; font-stretch: 75%; font-weight: 300; }
-.edge { padding: 0.9rem 1rem; display: grid; gap: 0.6rem; }
-.edge[data-status="failed"] { background: var(--wash); box-shadow: var(--shadow); }
-.edge .facts { white-space: normal; }
-.edge-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
-.edge .card-title { text-decoration: none; overflow-wrap: anywhere; }
+.card[data-status="failed"] { background: var(--wash); }
+.card[data-status] .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; white-space: normal; }
 .place { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; border: 1px solid var(--ink); border-radius: var(--radius-pill); padding: 0.15rem 0.55rem; font: 500 0.75rem/1.4 var(--font-mono); color: var(--ink); background: var(--paper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .receipt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.75rem; align-items: center; padding: 0.6rem 0; border-top: 1px dashed var(--ink-soft); }
 .receipt:first-child { border-top: 0; }

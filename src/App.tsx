@@ -48,7 +48,7 @@ export function App({ library, authError }: { library: Library; authError: strin
   const take = named("take/");
   const continuing = named("continue/");
   const onDeck = page === "" || continuing !== undefined || recording;
-  const at = onDeck ? "deck" : page === "outbox" || (take && take.visibility === "routed" && !isFiled(take, edges)) ? "outbox" : "drafts";
+  const at = onDeck ? "deck" : page === "account" ? "account" : page === "outbox" || (take && take.visibility === "routed" && !isFiled(take, edges)) ? "outbox" : "drafts";
 
   return (
     <div className="app" data-page={onDeck ? "deck" : "shelf"} data-recording={recording || undefined}>
