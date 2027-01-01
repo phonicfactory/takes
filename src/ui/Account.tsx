@@ -61,7 +61,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
           <form onSubmit={submit}>
             <label htmlFor="handle">Your Bluesky handle</label>
             <input id="handle" className="field" {...HANDLE_INPUT_ATTRIBUTES} placeholder="you.bsky.social" value={handle} onChange={(event) => setHandle(event.target.value)} required />
-            <button type="button" className="button primary" disabled={busy}>
+            <button type="submit" className="button primary" disabled={busy}>
               {busy ? "Opening…" : "Sign in"}
             </button>
           </form>
