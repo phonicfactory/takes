@@ -34,7 +34,7 @@ recorder, outbox, offline app         no takes here ──▶  Antiphony (words)
 | `shared/` | The contract between app and Worker: record shapes, names, ids |
 | `src/lib/` | Recording, playback, levels, and setting words by voice (`cadence.ts`) |
 | `src/store/` | This device's takes and routes (`db.ts`), keeping them level with an account (`sync.ts`), and sending (`dispatch.ts`) |
-| `src/ui/`, `src/theme/` | Screens. Every colour, font and border is a variable in `tokens.css` |
+| `src/ui/`, `src/theme/` | Screens. Every colour, font and border is a variable in `field-deck.css` |
 | `worker/` | Routes (`app.ts`), the vault, sharing, and transcription |
 | `lexicons/` | Record and space types. Drafts, not published yet |
 | `docs/decisions.md` | What was decided and why, including where the first spec was wrong |

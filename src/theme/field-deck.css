@@ -1,4 +1,5 @@
-/* What a theme may change. Components use only these, never a colour or border of their own. */
+/* The Field Deck theme, and the list of what a theme may change. Each name says what it's for, so
+   another theme is another copy of this file. Components use only these, never a colour or border of their own. */
 :root,
 [data-theme="field-deck"] {
   color-scheme: light;
@@ -6,17 +7,22 @@
   --backdrop: #f1eee3;
   --ink: #12110d;
   --ink-soft: #5d5a50;
-  --rule: #d9d5c6;
 
-  --acid: #e8ff00;
-  --cobalt: #0047ff;
-  --coral: #ff4f9a;
-  --mint: #00c2a8;
-  /* Only ever live audio, and destroying things. */
-  --tomato: #ff3b30;
-  /* The same, dark enough to read as text. */
-  --tomato-ink: #b3180f;
-  --wash: #ffd3e4;
+  /* What to do next, where you are, and what you marked. */
+  --accent-primary: #e8ff00;
+  /* Only ever live audio. */
+  --accent-record: #ff3b30;
+  /* Your voice, drawn: the strip, and the word being played. */
+  --voice: #0047ff;
+  --focus-ring: #0047ff;
+  /* Destroying things and failures. Dark enough to read as text. */
+  --danger: #b3180f;
+  --surface-alert: #ffd3e4;
+  /* Tell one take from another, and mean nothing else. */
+  --tab-1: #e8ff00;
+  --tab-2: #0047ff;
+  --tab-3: #ff4f9a;
+  --tab-4: #00c2a8;
 
   --border: 1.5px solid var(--ink);
   --radius: 10px;

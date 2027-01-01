@@ -117,12 +117,17 @@ await check("it opens and records with no connection", async () => {
   await p.evaluate(() => navigator.serviceWorker.ready);
   await phone.context.setOffline(true);
   await p.goto(`${server.url}/`);
+  const note = p.getByText("Offline. Takes save to this device.").filter({ visible: true });
+  await note.waitFor();
+  await shot(p, "19-offline");
   await record(p).click();
   await stop(p).waitFor();
   await p.waitForTimeout(1200);
   await stop(p).click();
   await p.waitForFunction(() => document.querySelectorAll(".card").length === 5, null, { timeout: 5000 });
+  await note.waitFor();
   await phone.context.setOffline(false);
+  await note.waitFor({ state: "hidden" });
 });
 
 await check("signing in saves takes to the account, with words and a title in ten seconds", async () => {
@@ -149,6 +154,33 @@ await check("the take page sets words by voice and seeks to a tapped word", asyn
   assert.ok((await p.locator("[data-marked]").count()) >= 1);
   await p.getByRole("button", { name: "Pause" }).click().catch(() => {});
   await shot(p, "5-take");
+});
+
+await check("the timer fits a small phone at its widest", async () => {
+  const small = await device({ viewport: { width: 320, height: 640 } });
+  await record(small.page).click();
+  await small.page.locator(".timer").waitFor();
+  const [timer, room] = await small.page.evaluate(() => {
+    const widest = document.querySelector(".timer").cloneNode();
+    widest.textContent = "28:48";
+    widest.style.cssText = "--force: 1; width: max-content; transition: none";
+    document.querySelector(".stage").append(widest);
+    return [widest.getBoundingClientRect().width, document.querySelector(".stage").clientWidth];
+  });
+  assert.ok(timer <= room, `${timer} in ${room}`);
+  await small.context.close();
+});
+
+await check("only the fonts everyone needs are fetched up front, and another alphabet is kept once used", async () => {
+  const fresh = await device();
+  await fresh.page.evaluate(() => navigator.serviceWorker.ready);
+  const kept = () => fresh.page.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).map(({ url }) => url).filter((url) => url.endsWith(".woff2")));
+  assert.deepEqual((await kept()).filter((url) => !/-latin-(?!ext)/.test(url)), []);
+  await fresh.page.reload();
+  await fresh.page.evaluate(() => document.fonts.load('500 16px "IBM Plex Mono"', "Ж"));
+  await fresh.page.waitForTimeout(300);
+  assert.ok((await kept()).some((url) => /-cyrillic-500/.test(url)));
+  await fresh.context.close();
 });
 
 const surface = (p, name) => p.getByRole("navigation", { name: "Surfaces" }).getByRole("link", { name: new RegExp(`^${name}`) });
@@ -287,6 +319,8 @@ await check("a failure is pinned on top with two ways out, and a retry sends not
 await check("another device gets the takes and plays one it never recorded", async () => {
   const desk = await device({ viewport: { width: 1280, height: 860 }, hasTouch: false });
   await desk.page.waitForFunction(() => document.querySelectorAll(".card").length === 3, null, { timeout: 10_000 });
+  // The deck has no tab here, so the page beside it is the one that's marked.
+  assert.equal(await surface(desk.page, "Drafts").getAttribute("aria-current"), "page");
   await desk.page.getByRole("button", { name: "Play" }).click();
   await desk.page.getByRole("button", { name: "Pause" }).waitFor();
   await desk.page.waitForTimeout(1300);

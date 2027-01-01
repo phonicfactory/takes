@@ -15,5 +15,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin || /^\/(api|auth|\.well-known)\//.test(url.pathname)) return;
   const wanted = event.request.mode === "navigate" ? "/" : event.request;
-  event.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(wanted)) ?? fetch(event.request)));
+  event.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const kept = await cache.match(wanted);
+      if (kept) return kept;
+      const found = await fetch(event.request);
+      if (found.ok && url.pathname.endsWith(".woff2")) event.waitUntil(cache.put(event.request, found.clone()));
+      return found;
+    }),
+  );
 });

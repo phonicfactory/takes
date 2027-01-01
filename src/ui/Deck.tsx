@@ -7,6 +7,7 @@ import { whole, type Take } from "../store/take";
 import { Cadence } from "./Cadence";
 import { HalftoneStrip } from "./HalftoneStrip";
 import { Icon } from "./Icon";
+import { Offline } from "./Offline";
 
 /** Held at least this long, letting go stops. Shorter is a tap, and recording stays on. */
 const HOLD_MS = 500;
@@ -67,6 +68,7 @@ export function Deck({ library, owner, number, continuing, onRecording, onSaved 
           {recording ? "Recording" : status === "recorded" ? "Saving" : "Ready"}
         </p>
       </header>
+      <Offline />
 
       <div className="stage">
         {recorder.trouble ? (

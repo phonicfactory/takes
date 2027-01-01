@@ -34,7 +34,7 @@ export function HalftoneStrip({ levels, progress = 1, marks = [], live = false, 
       el.height = height * ratio;
       ctx.scale(ratio, ratio);
       const style = getComputedStyle(el);
-      const ink = style.getPropertyValue("--cobalt");
+      const ink = style.getPropertyValue("--voice");
       const columns = Math.floor(width / PITCH);
       const shown = live ? [...Array<number>(Math.max(0, columns - levels.length)).fill(0), ...levels.slice(-columns)] : resample(levels, columns);
       const rows = Math.floor(height / PITCH / 2);
@@ -56,7 +56,7 @@ export function HalftoneStrip({ levels, progress = 1, marks = [], live = false, 
       ctx.fillStyle = style.getPropertyValue("--ink");
       for (const mark of marks) ctx.fillRect(Math.min(width - 2, mark * width), 0, 2, 7);
       if (scrub && progress > 0 && progress < 1) {
-        ctx.fillStyle = style.getPropertyValue("--tomato");
+        ctx.fillStyle = style.getPropertyValue("--accent-record");
         ctx.fillRect(progress * width - 1, 0, 2, height);
       }
     };
