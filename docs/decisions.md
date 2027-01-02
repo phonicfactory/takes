@@ -97,3 +97,7 @@ can make that a choice per take, or for everything. What it needs that the web a
 
 `src/store/take.ts`, `src/store/sync.ts`, `src/lib/cadence.ts` and `shared/` have no browser code in them, so
 they can move across as they are. `db.ts` is IndexedDB, and would be replaced.
+
+**Capitals are for places.** DRAFTS and OUTBOX are set in capitals. A take's title is somebody's own words, so it's set
+as they are. It also lets a title travel between a card and its page without changing letters on the way
+(`src/lib/morph.ts`). Only opening and closing a take moves like that. Tabs are side by side, so nothing is opened.

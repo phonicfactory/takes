@@ -9,6 +9,7 @@ import { Drafts, isFiled } from "./ui/Drafts";
 import { activeCount, Outbox } from "./ui/Outbox";
 import { SharedTake } from "./ui/SharedTake";
 import { Surfaces } from "./ui/Surfaces";
+import { Travel } from "./ui/Travel";
 import { TakeView } from "./ui/TakeView";
 
 interface Toast {
@@ -65,17 +66,19 @@ export function App({ library, authError }: { library: Library; authError: AuthE
       </main>
       {wide && surfaces}
       <div className="shelf-side">
-        {page === "account" ? (
-          <Account library={library} snapshot={snapshot} authError={authError} />
-        ) : page.startsWith("from/") ? (
-          <SharedTake key={page} address={page.slice(5)} signedIn={user !== null} />
-        ) : take ? (
-          <TakeView key={take.id} library={library} take={take} home={shelf === "outbox" ? "outbox" : "drafts"} signedIn={user !== null} onRouted={routed} say={say} />
-        ) : page === "outbox" ? (
-          <Outbox library={library} snapshot={snapshot} say={say} />
-        ) : (
-          <Drafts library={library} snapshot={snapshot} onRouted={routed} say={say} />
-        )}
+        <Travel page={page}>
+          {page === "account" ? (
+            <Account library={library} snapshot={snapshot} authError={authError} />
+          ) : page.startsWith("from/") ? (
+            <SharedTake key={page} address={page.slice(5)} signedIn={user !== null} />
+          ) : take ? (
+            <TakeView key={take.id} library={library} take={take} home={shelf === "outbox" ? "outbox" : "drafts"} signedIn={user !== null} onRouted={routed} say={say} />
+          ) : page === "outbox" ? (
+            <Outbox library={library} snapshot={snapshot} say={say} />
+          ) : (
+            <Drafts library={library} snapshot={snapshot} onRouted={routed} say={say} />
+          )}
+        </Travel>
       </div>
       {!wide && surfaces}
       <div className="toast" role="status" data-shown={toast !== null || undefined}>

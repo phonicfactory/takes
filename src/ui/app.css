@@ -124,7 +124,9 @@ a { color: inherit; }
 
 /* One take */
 .back { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; font-weight: 600; text-decoration: none; }
-.title-field { width: 100%; border: 0; padding: 0; background: none; font-size: clamp(2.25rem, 10vw, 3.25rem); resize: none; field-sizing: content; overflow: hidden; }
+/* Capitals are for places. A take's title is somebody's own words, so it's set as they are. */
+.back-place { display: inline-block; line-height: 1; font-stretch: 75%; font-weight: 500; font-size: 1.125rem; text-transform: uppercase; }
+.title-field { text-transform: none; line-height: 1; width: 100%; border: 0; padding: 0; background: none; font-size: clamp(2.25rem, 10vw, 3.25rem); resize: none; field-sizing: content; overflow: hidden; }
 .cadence { font-size: clamp(1.5rem, 6.5vw, 2rem); line-height: 1.2; padding-block: 0.5rem 1rem; overflow-wrap: break-word; }
 .beat { cursor: pointer; font-variation-settings: "wdth" calc(70 + var(--force) * 45), "wght" calc(300 + var(--force) * 560); border-radius: 3px; }
 .beat[data-marked] { background: var(--accent-primary); box-shadow: 0 0 0 0.08em var(--accent-primary); }
@@ -180,6 +182,9 @@ a { color: inherit; }
   .invite { font-size: 4rem; }
   .timer { font-size: 8rem; }
 }
+/* Words on their way from one page to the next (src/lib/morph.ts). */
+.morph { position: fixed; z-index: 3; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+
 @media (prefers-reduced-motion: reduce) {
   .timer, .toast, .fold h3 .icon { transition: none; }
 }

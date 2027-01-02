@@ -39,11 +39,14 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
     <article className="take">
       <a className="back" href={`#${home}`}>
         <Icon name="back" />
-        {home === "drafts" ? "Drafts" : "Outbox"}
+        <span className="back-place" data-morph={home}>
+          {home === "drafts" ? "Drafts" : "Outbox"}
+        </span>
       </a>
       <textarea
         rows={1}
         className="poster title-field"
+        data-morph={take.id}
         aria-label="Title"
         maxLength={120}
         value={draft ?? nameOf(take)}
