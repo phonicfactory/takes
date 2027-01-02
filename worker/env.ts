@@ -3,6 +3,8 @@ export interface Env {
   /** Sign-in sessions, sealed. Nothing about takes. */
   DB: D1Database;
   AUTH_LOCK: DurableObjectNamespace;
+  /** Tells a screen that something it waits for has changed (live.ts). */
+  LIVE: DurableObjectNamespace;
   /** Writes titles. Optional: without it the app makes its own from the first words. */
   AI?: Ai;
   SESSION_SECRET?: string;

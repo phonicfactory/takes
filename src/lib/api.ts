@@ -34,6 +34,13 @@ export interface Api {
   title(text: string): Promise<string | null>;
 }
 
+/** Calls `changed` whenever there's something new to read, until it's closed. Best effort: nobody may rely on hearing. */
+export function listen(changed: () => void): () => void {
+  const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/live`);
+  socket.onmessage = changed;
+  return () => socket.close();
+}
+
 /** Sharing happens while you watch, so it isn't part of sync. */
 export interface SharingApi {
   share(id: string, handle: string, note: Note): Promise<Person>;

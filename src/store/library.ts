@@ -1,11 +1,11 @@
 import { createAuthClient, type User } from "@phonicfactory/atproto-cf-auth/client";
 import type { Destination } from "../../shared/note";
-import { api, ApiProblem } from "../lib/api";
+import { api, listen, ApiProblem } from "../lib/api";
 import { TakeDb } from "./db";
 import { dispatchOnce } from "./dispatch";
 import type { Edge } from "./edge";
 import { edit, syncOnce, type Problem } from "./sync";
-import { visibleTo, type Part, type Take } from "./take";
+import { unanswered, visibleTo, type Part, type Take } from "./take";
 
 export interface Snapshot {
   ready: boolean;
@@ -24,6 +24,8 @@ const USER_KEY = "takes:user";
 const WAITS_MS = [1500, 1500, 2000, 2000, 3000, 5000, 10_000, 30_000, 60_000];
 const RETRY_MS = 60_000;
 const SETTLE_MS = 1000;
+/** Long enough for a short take's answer, if the Worker's news of it was lost. */
+const ASK_AGAIN_MS = 5000;
 /** Saving waits to hear who's signed in, so that can't take forever. */
 const AUTH_WAIT_MS = 20_000;
 
@@ -222,6 +224,34 @@ export class Library {
   clearReceipt = async (edge: Edge): Promise<void> => {
     await this.db.clearReceipt(edge.id);
     await this.refresh();
+  };
+
+  /**
+   * Finds out what a take calls for, while a screen showing its routes is open: reads once now,
+   * once more in a few seconds, and whenever the Worker says there's news. Returns how to stop.
+   */
+  wonder = (id: string): (() => void) => {
+    const ask = async () => {
+      const take = await this.db.get(id);
+      for (const part of take && take.owner === this.snapshot.user?.did ? unanswered(take) : []) {
+        try {
+          const { intent } = await api.readTranscript(part.id);
+          if (intent === undefined) continue;
+          await this.db.update(id, (t) => ({ ...t, parts: t.parts.map((p) => (p.id === part.id ? { ...p, intent } : p)) }));
+          await this.refresh();
+        } catch {
+          // The routes keep the order they have.
+        }
+      }
+    };
+    const again = () => void ask().catch(() => {});
+    const timer = setTimeout(again, ASK_AGAIN_MS);
+    const stop = listen(again);
+    again();
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
   };
 
   unshare = async (take: Take, did: string): Promise<void> => {

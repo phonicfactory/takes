@@ -2,12 +2,13 @@ import { AuthLock, createAtprotoAuth, d1Store, durableObjectLock } from "@phonic
 import { createApp, type Services } from "./app";
 import { didDocument } from "./did";
 import type { Env } from "./env";
+import { LiveRoom, liveRooms } from "./live";
 import { SHARE_SCOPE, sharedTakes } from "./sharing";
 import { writeTitle, type TextModel } from "./title";
 import { createNews, createTranscriber } from "./transcriber";
 import { AUDIO_SCOPE, VAULT_SCOPE } from "./vault";
 
-export { AuthLock };
+export { AuthLock, LiveRoom };
 
 let services: Promise<Services> | undefined;
 
@@ -26,6 +27,7 @@ async function build(env: Env): Promise<Services> {
     shared: sharedTakes(),
     transcriber: await createTranscriber(env),
     news: createNews(env),
+    live: liveRooms(env.LIVE),
     title: ai ? (text) => writeTitle(ai, text, env.TITLE_MODEL) : null,
     didDocument: env.TAKES_DID && env.ANTIPHONY_SERVICE_AUTH_KEY ? didDocument(env.TAKES_DID, env.ANTIPHONY_SERVICE_AUTH_KEY) : null,
   };

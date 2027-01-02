@@ -37,6 +37,7 @@ export async function serve(port) {
     },
     transcriber,
     news: null,
+    live: { watch: async () => new Response(null, { status: 503 }), changed: async () => {} },
     shared: fakeSharedTakes(state.pds),
     title: async () => "Call Sam about the boat",
     didDocument: null,
@@ -63,5 +64,5 @@ export async function serve(port) {
     }
   });
   await new Promise((resolve) => http.listen(port, "127.0.0.1", resolve));
-  return { state, url: `http://localhost:${port}`, close: async () => (http.closeAllConnections(), http.close(), await vite.close()) };
+  return { state, transcriber, url: `http://localhost:${port}`, close: async () => (http.closeAllConnections(), http.close(), await vite.close()) };
 }

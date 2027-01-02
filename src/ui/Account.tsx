@@ -27,7 +27,7 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
         <SignedIn library={library} snapshot={snapshot} name={user.handle ?? "Your Bluesky account"} />
       )}
       <p className="fine">
-        Private, but not encrypted: your account’s host can read what it stores. To write down the words, we send each take to our transcription service, which keeps a copy until you delete the
+        Private, but not encrypted: your account’s host can read what it stores. To write down the words, and suggest what to do with them, we send each take to our transcription service, which keeps a copy until you delete the
         take.
       </p>
     </section>

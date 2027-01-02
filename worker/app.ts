@@ -1,16 +1,15 @@
-import { WEBHOOK_SIGNATURE_HEADER } from "@phonicfactory/antiphony-shared/types/webhooks";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { AUDIO_POST } from "../shared/nsid";
 import { AUDIO_TYPES, MAX_AUDIO_BYTES, DidSchema, MAX_DURATION_MS, MAX_PARTS, NoteSchema, StrongRefSchema, TakeId, type StoredNote } from "../shared/note";
-import { grantsScope } from "@phonicfactory/atproto-cf-auth/spaces";
+import { grantsScope, parseSpaceRecordUri } from "@phonicfactory/atproto-cf-auth/spaces";
 import { ApiError } from "./errors";
-import { NEWS_PATH, type AntiphonyNews } from "./news";
+import type { Live } from "./live";
 import type { PdsSession } from "./pds";
 import { endSharing, findPerson, share, SHARE_SCOPE, unshare, type SharedTakes } from "./sharing";
 import { audioType, Vault } from "./vault";
-import type { Transcriber } from "./transcriber";
+import { NEWS_PATH, type ReadNews, type Transcriber } from "./transcriber";
 
 /** Everything the routes need from outside, so tests run with no credentials. */
 export interface Services {
@@ -19,7 +18,8 @@ export interface Services {
     getOAuthSession(request: Request): Promise<PdsSession | null>;
   };
   transcriber: Transcriber | null;
-  news: Pick<AntiphonyNews, "read"> | null;
+  news: ReadNews | null;
+  live: Live;
   shared: SharedTakes;
   title: ((text: string) => Promise<string | null>) | null;
   didDocument: object | null;
@@ -50,12 +50,16 @@ export function createApp(servicesFor: (c: Context) => Services | Promise<Servic
 
   app.all("/auth/*", async (c) => (await (await servicesFor(c)).auth.handle(c.req.raw)) ?? c.notFound());
 
-  /** From Antiphony. Its signature is its sign-in. Real news is accepted, and nothing acts on it yet. */
+  /** From Antiphony. Its signature is its sign-in. An error makes it try again. */
   app.post(NEWS_PATH, bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) }), async (c) => {
-    const { news } = await servicesFor(c);
+    const { news, live } = await servicesFor(c);
     if (!news) return c.notFound();
-    const heard = await news.read(await c.req.arrayBuffer(), c.req.header(WEBHOOK_SIGNATURE_HEADER));
-    return c.body(null, heard.kind === "forged" ? 401 : 204);
+    const heard = await news(await c.req.arrayBuffer(), c.req.raw.headers);
+    if (heard.kind === "event" && heard.event.type === "stage.settled" && heard.event.stage === "assess" && heard.event.status === "ready") {
+      const recording = parseSpaceRecordUri(heard.event.uri);
+      if (recording) await live.changed(recording.author);
+    }
+    return c.body(null, heard.status);
   });
 
   app.use("/api/*", async (c, next) => {
@@ -175,6 +179,15 @@ export function createApp(servicesFor: (c: Context) => Services | Promise<Servic
     const { transcriber } = await servicesFor(c);
     const box = await vault(c);
     return c.json(transcriber ? await transcriber.read(box.uri(AUDIO_POST, part)) : { status: "unavailable" });
+  });
+
+  /** A socket that says "changed" when there's something new to read. */
+  app.get("/api/live", async (c) => {
+    // Other sites can open sockets too, and a sibling domain's would carry the cookie.
+    if (c.req.header("origin") !== new URL(c.req.url).origin) throw new ApiError("bad_request", "cross-origin socket");
+    const { did } = await session(c);
+    if (c.req.header("upgrade") !== "websocket") throw new ApiError("bad_request");
+    return (await servicesFor(c)).live.watch(did, c.req.raw);
   });
 
   app.post("/api/title", async (c) => {

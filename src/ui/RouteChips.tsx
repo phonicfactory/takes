@@ -1,18 +1,16 @@
 import { HANDLE_INPUT_ATTRIBUTES, isValidHandle, normalizeHandle } from "@phonicfactory/atproto-cf-auth/client";
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import type { Destination } from "../../shared/note";
-import { soundsLikeTask, textOf } from "../lib/words";
+import { likeliest } from "../lib/words";
 import type { Edge } from "../store/edge";
 import type { Library } from "../store/library";
-import type { Take } from "../store/take";
+import { unanswered, type Take } from "../store/take";
 import { Icon } from "./Icon";
-
-/** The two likeliest places for a take, or everywhere with `all`. */
-const suggested = (take: Take): Destination[] => (soundsLikeTask(textOf(take)) ? ["task", "person", "file"] : ["person", "file", "task"]);
 
 interface Props {
   library: Library;
   take: Take;
+  /** Every place, not only the two likeliest. */
   all?: boolean;
   onRouted: (edge: Edge) => void;
 }
@@ -21,6 +19,13 @@ export function RouteChips({ library, take, all = false, onRouted }: Props) {
   const [naming, setNaming] = useState(false);
   const [handle, setHandle] = useState("");
   const [wrong, setWrong] = useState(false);
+  /** Set from the first touch: nothing may move under a finger, or after somebody has begun to choose. */
+  const [held, setHeld] = useState<Destination[] | null>(null);
+  const order = held ?? likeliest(take);
+  const hold = () => setHeld(order);
+
+  const waiting = unanswered(take).map(({ id }) => id).join();
+  useEffect(() => (waiting ? library.wonder(take.id) : undefined), [library, take.id, waiting]);
 
   const route = async (destination: Destination, target = "") => {
     const edge = await library.route(take, destination, target);
@@ -42,8 +47,8 @@ export function RouteChips({ library, take, all = false, onRouted }: Props) {
   };
   return (
     <>
-      <div className="routes">
-        {suggested(take)
+      <div className="routes" onPointerDown={hold} onFocus={hold}>
+        {order
           .slice(0, all ? 3 : 2)
           .map((destination, i) => (
             <button type="button" key={destination} className="chip" data-first={i === 0 || undefined} aria-expanded={destination === "person" ? naming : undefined} onClick={chips[destination].act}>

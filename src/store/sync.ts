@@ -80,16 +80,16 @@ async function push(db: TakeDb, api: Api, did: string, id: string): Promise<void
   for (const part of take ? readyParts(take) : []) {
     if (part.audioRef && part.transcription === "none") {
       const { status } = await api.startTranscript(part.id, part.audioRef.cid);
-      await save(part.id, { transcription: status === "ready" ? "pending" : status });
+      await save(part.id, { transcription: status === "ready" ? "pending" : status, intent: undefined });
     } else if (part.transcription === "pending") {
-      const { status, transcript } = await api.readTranscript(part.id).catch((err: unknown) => {
+      const { status, transcript, intent } = await api.readTranscript(part.id).catch((err: unknown) => {
         // The transcriber has no record of it, so ask again from the start next time.
-        if (err instanceof ApiProblem && err.code === "not_found") return { status: "none" as const, transcript: undefined };
+        if (err instanceof ApiProblem && err.code === "not_found") return { status: "none" as const, transcript: undefined, intent: undefined };
         throw err;
       });
       if (status === "ready" && transcript) {
         // Words first, then the title, so a slow title never hides them.
-        await save(part.id, { transcript, transcription: "ready" });
+        await save(part.id, { transcript, transcription: "ready", ...(intent === undefined ? {} : { intent }) });
         heard = true;
       } else if (status !== "pending") {
         await save(part.id, { transcription: status });

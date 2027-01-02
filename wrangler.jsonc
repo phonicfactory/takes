@@ -18,8 +18,14 @@
   // Sign-in sessions only. The id isn't a secret.
   "d1_databases": [{ "binding": "DB", "database_name": "takes", "database_id": "02f2c367-2fce-4126-8bea-97b61eb1681b" }],
   "ai": { "binding": "AI" },
-  "durable_objects": { "bindings": [{ "name": "AUTH_LOCK", "class_name": "AuthLock" }] },
-  "migrations": [{ "tag": "atproto-cf-auth-lock-v1", "new_sqlite_classes": ["AuthLock"] }],
+  "durable_objects": { "bindings": [
+    { "name": "AUTH_LOCK", "class_name": "AuthLock" },
+    { "name": "LIVE", "class_name": "LiveRoom" }
+  ] },
+  "migrations": [
+    { "tag": "atproto-cf-auth-lock-v1", "new_sqlite_classes": ["AuthLock"] },
+    { "tag": "live-room-v1", "new_sqlite_classes": ["LiveRoom"] }
+  ],
   // Logs without request URLs: sign-in callbacks carry codes.
   "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   "vars": { "TAKES_DID": "did:web:takes.phonicfactory.com" }
