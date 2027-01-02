@@ -5,6 +5,7 @@ import { nameOf } from "../lib/words";
 import { fromNote, whole, type Part, type Take } from "../store/take";
 import { Cadence } from "./Cadence";
 import { Facts } from "./Facts";
+import { Offline } from "./Offline";
 import { Player } from "./Player";
 
 export const AFTER_SIGN_IN = "takes:after-sign-in";
@@ -43,6 +44,7 @@ export function SharedTake({ address, signedIn }: { address: string; signedIn: b
     return (
       <section className="account">
         <h2 className="poster">A take for you</h2>
+        <Offline demo={false} />
         <p>Somebody shared a voice note with your account. Sign in to hear it.</p>
         <a className="button primary" href="#account" onClick={() => sessionStorage.setItem(AFTER_SIGN_IN, `from/${address}`)}>
           Sign in
@@ -61,6 +63,7 @@ function Listen({ take }: { take: Take }) {
   return (
     <article className="take">
       <h2 className="poster title-field">{nameOf(take)}</h2>
+      <Offline demo={false} />
       <Facts take={take} />
       {all.transcript?.segments.length ? <Cadence whole={all} atMs={player.started ? player.atMs : null} onSeek={player.seekTo} /> : null}
       <Player player={player} whole={all} dock />

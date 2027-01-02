@@ -24,10 +24,12 @@ const USER_KEY = "takes:user";
 const WAITS_MS = [1500, 1500, 2000, 2000, 3000, 5000, 10_000, 30_000, 60_000];
 const RETRY_MS = 60_000;
 const SETTLE_MS = 1000;
+/** Saving waits to hear who's signed in, so that can't take forever. */
+const AUTH_WAIT_MS = 20_000;
 
 /** The takes on this device, and keeping them level with their owner's account. One per page. */
 export class Library {
-  readonly auth = createAuthClient();
+  readonly auth = createAuthClient({ fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_WAIT_MS) }) });
   /** Made-up takes that go nowhere (src/demo/library.ts). */
   readonly demo: boolean = false;
   private snapshot: Snapshot = { ready: false, takes: [], edges: [], user: remembered(), syncing: false, problem: null, recovered: 0 };
@@ -152,6 +154,9 @@ export class Library {
       // Receipts written while dispatching still have to reach the account.
       if (!result.problem && this.snapshot.takes.some((take) => take.dirty)) waits.push(SETTLE_MS);
       if (waits.length > 0) this.later(Math.min(...waits));
+    } catch {
+      // Storage is in trouble. What isn't saved still shows as waiting, and it's tried again.
+      this.later(RETRY_MS);
     } finally {
       this.running = false;
       this.set({ syncing: false });
@@ -187,17 +192,19 @@ export class Library {
     this.sync();
     return edge;
   };
-  /** Takes one edge back to Drafts. False if it was already on its way. */
+  /** Calls one edge back. False if it was already on its way. */
   recall = async (edge: Edge): Promise<boolean> => {
     const back = await this.db.recall(edge.id);
     await this.refresh();
     this.sync();
     return back;
   };
-  file = async (take: Take): Promise<void> => {
-    await this.db.file(take.id);
+  /** Back to Drafts, or filed. False if it's being sent this moment. */
+  settle = async (take: Take, visibility: "draft" | "filed"): Promise<boolean> => {
+    const done = await this.db.settle(take.id, visibility);
     await this.refresh();
     this.sync();
+    return done;
   };
   /** Tries one edge again, and no other. */
   retry = async (edge: Edge): Promise<void> => {

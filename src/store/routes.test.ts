@@ -5,7 +5,7 @@ import { newTid } from "../../shared/tid";
 import { ApiProblem } from "../lib/api";
 import { TakeDb } from "./db";
 import { dispatchOnce } from "./dispatch";
-import { UNDO_MS, type Edge } from "./edge";
+import { latestSent, UNDO_MS, type Edge } from "./edge";
 import { fromNote, toNote } from "./take";
 
 const ME = "did:plc:me";
@@ -101,7 +101,7 @@ describe("sending to several places", () => {
   it("calls back what's waiting when a take is filed", async () => {
     const id = await take();
     await db.route(id, "person", "ada.test");
-    await db.file(id);
+    await db.settle(id, "filed");
     undoWindow();
     await dispatchOnce(db, api, ME);
     expect(shared).toEqual([]);
@@ -166,7 +166,51 @@ describe("waiting", () => {
   });
 });
 
+describe("one take, one place", () => {
+  it("going back to Drafts calls back what was waiting, so it isn't in Outbox too", async () => {
+    const id = await take();
+    await db.route(id, "task", "");
+    await db.route(id, "person", "ben.test");
+    expect(await db.settle(id, "draft")).toBe(true);
+    expect(await db.edges()).toEqual([]);
+    expect(await db.get(id)).toMatchObject({ visibility: "draft" });
+  });
+
+  it("stays in Outbox while anything else of it is waiting", async () => {
+    const id = await take();
+    const task = (await db.route(id, "task", ""))!;
+    const file = (await db.route(id, "file", ""))!;
+    await db.recall(task.id);
+    expect(await db.get(id)).toMatchObject({ visibility: "routed" });
+    await db.recall(file.id);
+    expect(await db.get(id)).toMatchObject({ visibility: "draft" });
+  });
+
+  it("doesn't move while it's being sent", async () => {
+    const id = await take();
+    const edge = (await db.route(id, "person", "ada.test"))!;
+    await db.advance(edge.id, ["queued"], { status: "sending" });
+    expect(await db.settle(id, "draft")).toBe(false);
+    expect(await db.get(id)).toMatchObject({ visibility: "routed" });
+  });
+});
+
 describe("the Sent log", () => {
+  it("shows a take sent twice to one place once, and clears it once", async () => {
+    const id = await take();
+    for (const destination of ["task", "task", "file"] as const) {
+      await db.arrived((await db.route(id, destination, ""))!.id);
+      await db.settle(id, "draft");
+    }
+    const shown = latestSent(await db.edges());
+    expect(shown.map(({ destination }) => destination).sort()).toEqual(["file", "task"]);
+    await db.clearReceipt(shown.find(({ destination }) => destination === "task")!.id);
+    await db.adoptReceipts(id);
+    expect(latestSent(await db.edges()).map(({ destination }) => destination)).toEqual(["file"]);
+    // The record of both is still on the take.
+    expect((await db.get(id))!.sent).toHaveLength(3);
+  });
+
   it("forgets a receipt here without touching the take, and it doesn't come back", async () => {
     const id = await take();
     const edge = (await db.route(id, "task", ""))!;

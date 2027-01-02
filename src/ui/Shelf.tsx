@@ -6,6 +6,7 @@ import { whole, type Take } from "../store/take";
 import { colourOf } from "./Facts";
 import { HalftoneStrip } from "./HalftoneStrip";
 import { Player } from "./Player";
+import { Offline } from "./Offline";
 
 export interface ShelfItem {
   id: string;
@@ -33,7 +34,10 @@ export function Shelf({ title, library, items, empty, children }: Props) {
   const open = items.some(({ id }) => id === picked) ? picked : items[0]?.id;
   return (
     <section className="shelf" aria-label={title}>
-      <h2 className="poster">{title}</h2>
+      <h2 className="poster" data-morph={title.toLowerCase()}>
+        {title}
+      </h2>
+      <Offline demo={library.demo} />
       {items.length === 0 ? (
         <div className="clear">
           <p>{empty.title}</p>
@@ -56,7 +60,7 @@ export function TakeCard({ take, facts, status, onOpen }: { take: Take; facts: R
   const inside = (
     <>
       <span>
-        <span className="card-title">{nameOf(take)}</span>
+        <span className="card-title" data-morph={take.id}>{nameOf(take)}</span>
         {facts}
       </span>
       <HalftoneStrip levels={whole(take).levels} height={22} className="thumb" />
@@ -82,7 +86,7 @@ function OpenCard({ library, item: { take, facts, status, body } }: { library: L
   const all = useMemo(() => whole(take), [take]);
   return (
     <li className="card card-open" data-colour={colourOf(take.id)} data-status={status}>
-      <h3 className="card-title">
+      <h3 className="card-title" data-morph={take.id}>
         <a href={`#take/${take.id}`}>{nameOf(take)}</a>
       </h3>
       {facts}

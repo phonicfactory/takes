@@ -8,6 +8,7 @@ import { Cadence } from "./Cadence";
 import { Discard, DraftActions } from "./Drafts";
 import { Facts, wordsStatus } from "./Facts";
 import { Icon } from "./Icon";
+import { Offline } from "./Offline";
 import { People } from "./People";
 import { Player } from "./Player";
 import { RouteChips } from "./RouteChips";
@@ -38,11 +39,14 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
     <article className="take">
       <a className="back" href={`#${home}`}>
         <Icon name="back" />
-        {home === "drafts" ? "Drafts" : "Outbox"}
+        <span className="back-place" data-morph={home}>
+          {home === "drafts" ? "Drafts" : "Outbox"}
+        </span>
       </a>
       <textarea
         rows={1}
         className="poster title-field"
+        data-morph={take.id}
         aria-label="Title"
         maxLength={120}
         value={draft ?? nameOf(take)}
@@ -53,6 +57,7 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
           if (event.key === "Escape") setDraft(null);
         }}
       />
+      <Offline demo={library.demo} />
       <Facts take={take} />
       {all.transcript?.segments.length ? <Cadence whole={all} atMs={player.started ? player.atMs : null} onSeek={player.seekTo} /> : <p className="empty">{wordsStatus(take, signedIn)}</p>}
       <Player player={player} whole={all} dock />
@@ -62,7 +67,7 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
         <DraftActions library={library} take={take} say={say} onGone={leave} />
       ) : (
         <div className="draft-actions">
-          <button type="button" className="link" onClick={() => void library.change(take.id, { visibility: "draft" }).then(() => say("Back in Drafts."))}>
+          <button type="button" className="link" onClick={() => void library.settle(take, "draft").then((done) => say(done ? "Back in Drafts." : "It’s being sent right now. Try again in a moment."))}>
             Move to Drafts
           </button>
           <Discard library={library} take={take} onGone={leave} />

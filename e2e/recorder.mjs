@@ -366,6 +366,117 @@ await check("the person it was shared with can open it, until they can't", async
   await saved(p);
 });
 
+await check("an app that can't open says so, and Try again mends a bad copy of it", async () => {
+  const other = await device();
+  const p = other.page;
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload();
+  // What a deploy could leave behind: the home page, kept in place of the script.
+  await p.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const { url } of await cache.keys()) if (/index-.*\.js$/.test(url)) await cache.put(url, new Response("<!doctype html>", { headers: { "content-type": "text/html" } }));
+    }
+  });
+  p.removeAllListeners("console");
+  await p.reload();
+  const again = p.getByRole("link", { name: "Try again" });
+  await again.waitFor({ timeout: 9000 });
+  await shot(p, "28-not-opening");
+  // With no connection there's nothing better, and nothing is thrown away.
+  await other.context.setOffline(true);
+  await again.click();
+  await again.waitFor({ timeout: 9000 });
+  await other.context.setOffline(false);
+  await again.click();
+  await record(p).waitFor();
+  assert.equal(new URL(p.url()).search, "");
+  // And it opens without a connection again.
+  await p.waitForFunction(async () => (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).length))).some((n) => n > 5));
+  await other.context.setOffline(true);
+  await p.reload();
+  await record(p).waitFor();
+  await other.context.close();
+});
+
+await check("storage that never answers is said, not a blank page", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await context.newPage();
+  await p.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args) {
+      const request = open.apply(this, args);
+      request.addEventListener = () => {};
+      return request;
+    };
+  });
+  await p.goto(server.url);
+  await p.getByRole("alert").getByText("storage isn’t answering").waitFor({ timeout: 14_000 });
+  await context.close();
+});
+
+await check("words travel between a list and a take, and nobody has to watch", async () => {
+  const p = await phone.context.newPage();
+  watch(p);
+  await p.goto(`${server.url}/?demo=1#drafts`);
+  await cardCount(p, 3);
+  const opacity = () => p.getByLabel("Title").evaluate((el) => getComputedStyle(el).opacity);
+  // Stopped part way, to look at.
+  const midway = (page, click) =>
+    page.evaluate(async (selector) => {
+      document.querySelector(selector).click();
+      await new Promise((resolve) => addEventListener("hashchange", () => requestAnimationFrame(resolve), { once: true }));
+      for (const trip of document.getAnimations().filter(({ effect }) => effect.getTiming().duration === 260)) {
+        trip.pause();
+        trip.currentTime = 100;
+      }
+      return [...document.querySelectorAll(".morph")].map((el) => {
+        const { fontVariationSettings, textTransform } = getComputedStyle(el);
+        return { text: el.textContent, weight: Number(/"wght" ([\d.]+)/.exec(fontVariationSettings)[1]), textTransform, width: Math.round(el.getBoundingClientRect().width) };
+      });
+    }, click);
+  const land = (page) => page.evaluate(() => document.getAnimations().forEach((trip) => trip.play()));
+
+  const there = await midway(p, ".card-open h3 a");
+  assert.deepEqual(there.map(({ text }) => text), ["Drafts", "Start with the sound"]);
+  assert.ok(there[0].weight > 500 && there[0].weight < 800);
+  assert.equal(await opacity(), "0");
+  await shot(p, "25-opening");
+  await land(p);
+  await p.locator(".morph").first().waitFor({ state: "detached" });
+  assert.equal(await opacity(), "1");
+  await shot(p, "26-opened");
+
+  const back = await midway(p, ".take .back");
+  assert.deepEqual(back.map(({ text }) => text), ["Drafts", "Start with the sound"]);
+  await shot(p, "27-closing");
+  // Going on before it lands leaves nothing behind.
+  await p.locator(".card-open h3 a").evaluate((el) => el.click());
+  await p.getByLabel("Title").waitFor();
+  await p.waitForTimeout(500);
+  assert.equal(await p.locator(".morph").count(), 0);
+  assert.equal(await opacity(), "1");
+
+  // A list is where it was left.
+  await p.setViewportSize({ width: 390, height: 500 });
+  await p.locator(".take .back").click();
+  await cardCount(p, 3);
+  await p.waitForTimeout(400);
+  const scroll = (to) => p.evaluate((y) => (y === undefined || scrollTo(0, y), Math.round(scrollY)), to);
+  await scroll(60);
+  await p.locator(".card-open h3 a").evaluate((el) => el.click());
+  await p.getByLabel("Title").waitFor();
+  assert.equal(await scroll(), 0);
+  await p.locator(".take .back").click();
+  await cardCount(p, 3);
+  assert.equal(await scroll(), 60);
+
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await p.waitForTimeout(400);
+  assert.deepEqual(await midway(p, ".card-open h3 a"), []);
+  await p.close();
+});
+
 await check("a link to it has a title and a picture", async () => {
   const page = await (await fetch(`${server.url}/`)).text();
   const meta = (name) => page.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)"`))?.[1];
@@ -406,6 +517,14 @@ await check("the demo shows every state, and leaves real takes and the account a
   demo.on("request", (request) => /\/(api|auth)\//.test(request.url()) && calls.push(request.url()));
   await demo.goto(`${server.url}/?demo=1#drafts`);
   await cardCount(demo, 3);
+  const noteAt = async (name) => {
+    await surface(demo, name).click();
+    await demo.waitForFunction((hash) => location.hash === hash, name === "Deck" ? "" : `#${name.toLowerCase()}`);
+    await demo.waitForTimeout(100);
+    return Math.round((await demo.locator(".offline:visible").boundingBox()).y);
+  };
+  const places = [await noteAt("Deck"), await noteAt("Outbox"), await noteAt("Drafts")];
+  assert.equal(new Set(places).size, 1, `the note moves: ${places}`);
   await shot(demo, "20-demo-drafts");
   await demo.getByRole("button", { name: "Play" }).click();
   await demo.getByRole("button", { name: "Pause" }).waitFor();

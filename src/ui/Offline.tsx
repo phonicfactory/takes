@@ -1,6 +1,6 @@
 import { useOnline } from "../lib/useDevice";
 
-/** Said calmly, because nothing is wrong: recording doesn't need a connection. */
+/** Goes right under a page's title, in the same place on each. Said calmly, because nothing is wrong: recording doesn't need a connection. */
 export function Offline({ demo }: { demo: boolean }) {
   const online = useOnline();
   if (demo) {
