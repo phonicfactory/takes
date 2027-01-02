@@ -21,7 +21,7 @@ beforeEach(() => {
   pds = new FakePds();
   transcriber = new FakeTranscriber({ segments: [{ startMs: 0, endMs: 900, text: "Remind me" }] });
   signedIn = true;
-  services = { auth: { handle: async () => null, getOAuthSession: async () => (signedIn ? pds : null) }, transcriber, shared: fakeSharedTakes(pds), title: async () => "A title", didDocument: null };
+  services = { auth: { handle: async () => null, getOAuthSession: async () => (signedIn ? pds : null) }, transcriber, news: null, shared: fakeSharedTakes(pds), title: async () => "A title", didDocument: null };
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -92,6 +92,17 @@ describe("words", () => {
     services.title = async () => Promise.reject(new Error("busy"));
     expect(await (await call("POST", "/api/title", JSON.stringify({ text: "hello" }))).json()).toEqual({ title: null });
   });
+});
+
+it("accepts news from Antiphony only when it's signed", async () => {
+  const hook = () => call("POST", "/hooks/antiphony", "{}", { origin: "", "x-antiphony-signature": "es256=x" });
+  expect((await hook()).status).toBe(404);
+  const read = vi.fn<NonNullable<Services["news"]>["read"]>().mockResolvedValueOnce({ kind: "forged" }).mockResolvedValueOnce({ kind: "other" });
+  services.news = { read };
+  expect((await hook()).status).toBe(401);
+  expect((await hook()).status).toBe(204);
+  expect(read).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), "es256=x");
+  expect((await call("POST", "/hooks/antiphony", "x".repeat(20_000), { "content-length": "20000" })).status).toBe(413);
 });
 
 describe("refusals", () => {

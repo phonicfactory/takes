@@ -37,15 +37,27 @@ it("publishes the public half of the service key, and only that", async () => {
 });
 
 describe("Antiphony", () => {
-  const client = () => ({ registerPost: vi.fn(), getRemotePost: vi.fn(), unregisterPost: vi.fn(), registerTenant: vi.fn() });
-  const transcriber = (c: ReturnType<typeof client>) => new AntiphonyTranscriber(c as unknown as ConstructorParameters<typeof AntiphonyTranscriber>[0]);
+  const client = () => ({ registerPost: vi.fn(), getRemotePost: vi.fn(), unregisterPost: vi.fn(), registerTenant: vi.fn(async () => ({})) });
+  const HOOK = "https://takes.test/hooks/antiphony";
+  const ref = { uri: "at:x", cid: "c" };
+  const transcriber = (c: ReturnType<typeof client>) => new AntiphonyTranscriber(c as unknown as ConstructorParameters<typeof AntiphonyTranscriber>[0], HOOK);
 
   it("registers Takes when Antiphony hasn't met it, then tries again", async () => {
     const c = client();
     c.registerPost.mockRejectedValueOnce(new AntiphonyClientError(403, "Forbidden", "call dev.antiphony.tenant.registerTenant first")).mockResolvedValueOnce({});
-    await transcriber(c).start({ uri: "at:x", cid: "c" }, "pass");
-    expect(c.registerTenant).toHaveBeenCalledOnce();
+    await transcriber(c).start(ref, "pass");
+    expect(c.registerTenant).toHaveBeenCalledWith({ webhookUrl: HOOK });
     expect(c.registerPost).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for news once, and again next time if that didn't work", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    const c = client();
+    const t = transcriber(c);
+    c.registerTenant.mockRejectedValueOnce(new Error("busy"));
+    for (let i = 0; i < 3; i++) await t.start(ref, "pass");
+    expect(c.registerTenant).toHaveBeenCalledTimes(2);
+    expect(c.registerPost).toHaveBeenCalledTimes(3);
   });
 
   it.each([

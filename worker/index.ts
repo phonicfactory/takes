@@ -4,7 +4,7 @@ import { didDocument } from "./did";
 import type { Env } from "./env";
 import { SHARE_SCOPE, sharedTakes } from "./sharing";
 import { writeTitle, type TextModel } from "./title";
-import { createTranscriber } from "./transcriber";
+import { createNews, createTranscriber } from "./transcriber";
 import { AUDIO_SCOPE, VAULT_SCOPE } from "./vault";
 
 export { AuthLock };
@@ -25,6 +25,7 @@ async function build(env: Env): Promise<Services> {
     }),
     shared: sharedTakes(),
     transcriber: await createTranscriber(env),
+    news: createNews(env),
     title: ai ? (text) => writeTitle(ai, text, env.TITLE_MODEL) : null,
     didDocument: env.TAKES_DID && env.ANTIPHONY_SERVICE_AUTH_KEY ? didDocument(env.TAKES_DID, env.ANTIPHONY_SERVICE_AUTH_KEY) : null,
   };

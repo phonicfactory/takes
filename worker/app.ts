@@ -1,9 +1,12 @@
+import { WEBHOOK_SIGNATURE_HEADER } from "@phonicfactory/antiphony-shared/types/webhooks";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { AUDIO_POST } from "../shared/nsid";
 import { AUDIO_TYPES, MAX_AUDIO_BYTES, DidSchema, MAX_DURATION_MS, MAX_PARTS, NoteSchema, StrongRefSchema, TakeId, type StoredNote } from "../shared/note";
 import { grantsScope } from "@phonicfactory/atproto-cf-auth/spaces";
 import { ApiError } from "./errors";
+import { NEWS_PATH, type AntiphonyNews } from "./news";
 import type { PdsSession } from "./pds";
 import { endSharing, findPerson, share, SHARE_SCOPE, unshare, type SharedTakes } from "./sharing";
 import { audioType, Vault } from "./vault";
@@ -16,6 +19,7 @@ export interface Services {
     getOAuthSession(request: Request): Promise<PdsSession | null>;
   };
   transcriber: Transcriber | null;
+  news: Pick<AntiphonyNews, "read"> | null;
   shared: SharedTakes;
   title: ((text: string) => Promise<string | null>) | null;
   didDocument: object | null;
@@ -45,6 +49,14 @@ export function createApp(servicesFor: (c: Context) => Services | Promise<Servic
   });
 
   app.all("/auth/*", async (c) => (await (await servicesFor(c)).auth.handle(c.req.raw)) ?? c.notFound());
+
+  /** From Antiphony. Its signature is its sign-in. Real news is accepted, and nothing acts on it yet. */
+  app.post(NEWS_PATH, bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) }), async (c) => {
+    const { news } = await servicesFor(c);
+    if (!news) return c.notFound();
+    const heard = await news.read(await c.req.arrayBuffer(), c.req.header(WEBHOOK_SIGNATURE_HEADER));
+    return c.body(null, heard.kind === "forged" ? 401 : 204);
+  });
 
   app.use("/api/*", async (c, next) => {
     c.header("cache-control", "no-store");

@@ -57,6 +57,10 @@ device's log and nowhere else.
 sent before it was filed says "Sent before". Filed takes are still saved to the person's own account, and written down by Antiphony,
 like any other.
 
+**Antiphony tells us when it's done.** It sends signed events to `/hooks/antiphony`, and `worker/news.ts` believes one only if
+it's signed with the key in Antiphony's public identity, about Takes, and under five minutes old. Nothing acts on them yet: the app
+still asks for its words. An event is only ever a hint to go and read.
+
 **Continue adds a part.** Each part has its own sound, upload and words, and they're shown and played as one. Joining
 the files would mean decoding them, and would risk the first recording to add the second.
 

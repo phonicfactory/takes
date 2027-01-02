@@ -36,6 +36,7 @@ export async function serve(port) {
       },
     },
     transcriber,
+    news: null,
     shared: fakeSharedTakes(state.pds),
     title: async () => "Call Sam about the boat",
     didDocument: null,

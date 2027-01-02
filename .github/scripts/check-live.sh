@@ -17,6 +17,7 @@ for ((i = 1; i <= tries; i++)); do
   if ! grep -qF "$script" <<<"$(get /)"; then why="the home page isn't this build"
   elif ! grep -qF '"id":"did:web:takes.phonicfactory.com"' <<<"$(get /.well-known/did.json)"; then why="the Worker didn't give its identity"
   elif [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url/assets/missing.js")" != 404 ]; then why="a missing file isn't a 404"
+  elif [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "$url/hooks/antiphony")" != 401 ]; then why="unsigned news isn't refused"
   elif ! grep -qF '"client_id"' <<<"$(get /auth/client-metadata.json)"; then why="sign-in isn't set up"
   else
     echo "$url is up, on this build."

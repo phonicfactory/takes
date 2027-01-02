@@ -8,6 +8,7 @@ import type { StrongRef, Transcription } from "../shared/note";
 import { TranscriptSchema } from "../shared/note";
 import type { Env } from "./env";
 import { ApiError } from "./errors";
+import { AntiphonyNews, NEWS_PATH } from "./news";
 
 /** Turns a recording in somebody's vault into words. Antiphony does the work and keeps a copy of the audio until `forget`. */
 export interface Transcriber {
@@ -20,6 +21,10 @@ export interface Transcriber {
 const ANTIPHONY_URL = "https://api.antiphony.dev";
 const ANTIPHONY_DID = "did:web:api.antiphony.dev";
 
+/** Null where there's no transcriber: then there's nothing to hear about. */
+export const createNews = (env: Env): AntiphonyNews | null =>
+  env.TAKES_DID && env.ANTIPHONY_SERVICE_AUTH_KEY ? new AntiphonyNews({ antiphonyUrl: env.ANTIPHONY_BASE_URL ?? ANTIPHONY_URL, appDid: env.TAKES_DID }) : null;
+
 /** Null when this deployment has no identity to call Antiphony with. Takes still records and syncs. */
 export async function createTranscriber(env: Env): Promise<Transcriber | null> {
   if (!env.TAKES_DID || !env.ANTIPHONY_SERVICE_AUTH_KEY) return null;
@@ -30,15 +35,21 @@ export async function createTranscriber(env: Env): Promise<Transcriber | null> {
       signServiceAuth: createServiceAuthSigner({ iss: env.TAKES_DID, aud: env.ANTIPHONY_SERVICE_DID ?? ANTIPHONY_DID, privateKey }),
       fetch: (input, init) => fetch(input, init),
     }),
+    `https://${env.TAKES_DID.slice("did:web:".length)}${NEWS_PATH}`,
   );
 }
 
 export class AntiphonyTranscriber implements Transcriber {
-  constructor(private readonly client: Pick<AntiphonyAudioClient, "registerPost" | "getRemotePost" | "unregisterPost" | "registerTenant">) {}
+  private subscribed = false;
+  constructor(
+    private readonly client: Pick<AntiphonyAudioClient, "registerPost" | "getRemotePost" | "unregisterPost" | "registerTenant">,
+    private readonly webhookUrl: string,
+  ) {}
 
   async start(ref: StrongRef, pass: string): Promise<void> {
     // `standard` is Whisper on Workers AI. No denoise: it's for listening, and the original is what we play.
-    await this.call(() => this.client.registerPost({ ...ref, delegationToken: pass, processing: { transcribe: true, classes: { transcribe: "standard" } } }));
+    const registering = this.call(() => this.client.registerPost({ ...ref, delegationToken: pass, processing: { transcribe: true, classes: { transcribe: "standard" } } }));
+    await Promise.all([registering, this.subscribe()]);
   }
 
   async read(uri: string): Promise<Transcription> {
@@ -61,6 +72,16 @@ export class AntiphonyTranscriber implements Transcriber {
     await this.call(() => this.client.unregisterPost({ uri }));
   }
 
+  /** Once for each copy of the Worker, so Antiphony finds out by itself if we move or it forgets. Nothing depends on it. */
+  private async subscribe(): Promise<void> {
+    if (this.subscribed) return;
+    this.subscribed = true;
+    await this.client.registerTenant({ webhookUrl: this.webhookUrl }).catch(() => {
+      this.subscribed = false;
+      console.error("antiphony: couldn't subscribe");
+    });
+  }
+
   /** Antiphony wants an app registered before its first call. Registering twice is harmless. */
   private async call<T>(fn: () => Promise<T>): Promise<T> {
     try {
@@ -68,7 +89,7 @@ export class AntiphonyTranscriber implements Transcriber {
         return await fn();
       } catch (err) {
         if (!isUnregistered(err)) throw err;
-        await this.client.registerTenant();
+        await this.client.registerTenant({ webhookUrl: this.webhookUrl });
         return await fn();
       }
     } catch (err) {

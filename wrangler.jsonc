@@ -13,7 +13,7 @@
     "binding": "ASSETS",
     // Every page is /. A missing file has to be a 404: the home page in place of a script is a blank app.
     "not_found_handling": "none",
-    "run_worker_first": ["/api/*", "/auth/*", "/.well-known/did.json"]
+    "run_worker_first": ["/api/*", "/auth/*", "/hooks/*", "/.well-known/did.json"]
   },
   // Sign-in sessions only. The id isn't a secret.
   "d1_databases": [{ "binding": "DB", "database_name": "takes", "database_id": "02f2c367-2fce-4126-8bea-97b61eb1681b" }],
