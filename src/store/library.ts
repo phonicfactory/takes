@@ -24,10 +24,12 @@ const USER_KEY = "takes:user";
 const WAITS_MS = [1500, 1500, 2000, 2000, 3000, 5000, 10_000, 30_000, 60_000];
 const RETRY_MS = 60_000;
 const SETTLE_MS = 1000;
+/** Saving waits to hear who's signed in, so that can't take forever. */
+const AUTH_WAIT_MS = 20_000;
 
 /** The takes on this device, and keeping them level with their owner's account. One per page. */
 export class Library {
-  readonly auth = createAuthClient();
+  readonly auth = createAuthClient({ fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_WAIT_MS) }) });
   /** Made-up takes that go nowhere (src/demo/library.ts). */
   readonly demo: boolean = false;
   private snapshot: Snapshot = { ready: false, takes: [], edges: [], user: remembered(), syncing: false, problem: null, recovered: 0 };
@@ -152,6 +154,9 @@ export class Library {
       // Receipts written while dispatching still have to reach the account.
       if (!result.problem && this.snapshot.takes.some((take) => take.dirty)) waits.push(SETTLE_MS);
       if (waits.length > 0) this.later(Math.min(...waits));
+    } catch {
+      // Storage is in trouble. What isn't saved still shows as waiting, and it's tried again.
+      this.later(RETRY_MS);
     } finally {
       this.running = false;
       this.set({ syncing: false });

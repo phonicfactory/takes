@@ -44,8 +44,15 @@ export interface SharingApi {
 
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-async function send(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(path, init).catch(() => {
+/** Longer than the Worker gives an account host, so a slow answer still counts. */
+const WAIT_MS = 45_000;
+const SOUND_WAIT_MS = 90_000;
+/** As slow as an upload can go and still be worth waiting for. */
+const SLOWEST_BYTES_PER_MS = 20;
+
+/** A phone that slept can leave a request that never ends, and one of those would hold up every save after it. */
+async function send(path: string, init?: RequestInit, wait = WAIT_MS): Promise<Response> {
+  const res = await fetch(path, { ...init, signal: AbortSignal.timeout(wait) }).catch(() => {
     throw new ApiProblem("offline");
   });
   if (res.ok) return res;
@@ -53,25 +60,26 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   throw new ApiProblem(body.success ? body.data.error : "upstream");
 }
 
-async function read<T>(schema: z.ZodType<T>, path: string, init?: RequestInit): Promise<T> {
-  const body = schema.safeParse(await (await send(path, init)).json().catch(() => undefined));
+async function read<T>(schema: z.ZodType<T>, path: string, init?: RequestInit, wait?: number): Promise<T> {
+  const body = schema.safeParse(await (await send(path, init, wait)).json().catch(() => undefined));
   if (!body.success) throw new ApiProblem("upstream");
   return body.data;
 }
 
 const sound = async (path: string) =>
-  (await send(path)).arrayBuffer().catch(() => {
+  (await send(path, undefined, SOUND_WAIT_MS)).arrayBuffer().catch(() => {
     throw new ApiProblem("offline");
   });
 
 export const api: Api & SharingApi = {
   list: (cursor) => read(ListResponse, `/api/takes${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
   saveAudio: (id, audio, { mimeType, durationMs, createdAt }) =>
-    read(StrongRefSchema, `/api/parts/${id}/audio?${new URLSearchParams({ durationMs: String(durationMs), createdAt })}`, {
-      method: "PUT",
-      headers: { "content-type": mimeType },
-      body: audio,
-    }),
+    read(
+      StrongRefSchema,
+      `/api/parts/${id}/audio?${new URLSearchParams({ durationMs: String(durationMs), createdAt })}`,
+      { method: "PUT", headers: { "content-type": mimeType }, body: audio },
+      SOUND_WAIT_MS + audio.byteLength / SLOWEST_BYTES_PER_MS,
+    ),
   loadAudio: (id) => sound(`/api/parts/${id}/audio`),
   saveNote: async (id, note) => void (await send(`/api/takes/${id}`, json("PUT", note))),
   remove: async (id, parts) => void (await send(`/api/takes/${id}?${new URLSearchParams(parts.map((part) => ["part", part]))}`, { method: "DELETE" })),

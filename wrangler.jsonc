@@ -11,7 +11,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // Every page is /. A missing file has to be a 404: the home page in place of a script is a blank app.
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/auth/*", "/.well-known/did.json"]
   },
   // Sign-in sessions only. The id isn't a secret.

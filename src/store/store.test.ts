@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StoredNote } from "../../shared/note";
 import { newTid } from "../../shared/tid";
 import { ApiProblem, type Api } from "../lib/api";
+import { TookTooLong } from "../lib/within";
 import { TakeDb } from "./db";
 import { edit, syncOnce } from "./sync";
 import { startPart, visibleTo, whole, type NewPart } from "./take";
@@ -308,5 +309,35 @@ describe("sync", () => {
     await syncOnce(db, api, ME);
     await syncOnce(db, api, ME);
     expect(await db.get(silent)).toMatchObject({ title: null, parts: [{ transcription: "ready" }] });
+  });
+});
+
+describe("when storage goes away", () => {
+  it("connects again, and the sound is kept", async () => {
+    const before = await db.all();
+    // What an iPhone does to a page in the background.
+    await db.close();
+    const part = { id: newTid(), createdAt: new Date().toISOString(), mimeType: "audio/mp4" as const };
+    const id = await db.finish(null, part, null, new Uint8Array([1, 2, 3]).buffer, { durationMs: 1000, levels: [], marks: [], cutShort: false });
+    expect(await db.all()).toHaveLength(before.length + 1);
+    expect(new Uint8Array((await db.audio(id))!)).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("says so instead of waiting forever", async () => {
+    const real = indexedDB.open.bind(indexedDB);
+    let asked = 0;
+    indexedDB.open = (...args) => {
+      asked++;
+      const request = real(...args);
+      // Never heard from again.
+      Object.defineProperty(request, "addEventListener", { value: () => {} });
+      return request;
+    };
+    try {
+      await expect(TakeDb.open(`stuck-${newTid()}`, { open: 20, work: 20 })).rejects.toThrow(TookTooLong);
+      expect(asked).toBe(2);
+    } finally {
+      indexedDB.open = real;
+    }
   });
 });

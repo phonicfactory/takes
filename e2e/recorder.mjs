@@ -366,6 +366,55 @@ await check("the person it was shared with can open it, until they can't", async
   await saved(p);
 });
 
+await check("an app that can't open says so, and Try again mends a bad copy of it", async () => {
+  const other = await device();
+  const p = other.page;
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload();
+  // What a deploy could leave behind: the home page, kept in place of the script.
+  await p.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const { url } of await cache.keys()) if (/index-.*\.js$/.test(url)) await cache.put(url, new Response("<!doctype html>", { headers: { "content-type": "text/html" } }));
+    }
+  });
+  p.removeAllListeners("console");
+  await p.reload();
+  const again = p.getByRole("link", { name: "Try again" });
+  await again.waitFor({ timeout: 9000 });
+  await shot(p, "28-not-opening");
+  // With no connection there's nothing better, and nothing is thrown away.
+  await other.context.setOffline(true);
+  await again.click();
+  await again.waitFor({ timeout: 9000 });
+  await other.context.setOffline(false);
+  await again.click();
+  await record(p).waitFor();
+  assert.equal(new URL(p.url()).search, "");
+  // And it opens without a connection again.
+  await p.waitForFunction(async () => (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).length))).some((n) => n > 5));
+  await other.context.setOffline(true);
+  await p.reload();
+  await record(p).waitFor();
+  await other.context.close();
+});
+
+await check("storage that never answers is said, not a blank page", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await context.newPage();
+  await p.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args) {
+      const request = open.apply(this, args);
+      request.addEventListener = () => {};
+      return request;
+    };
+  });
+  await p.goto(server.url);
+  await p.getByRole("alert").getByText("storage isn’t answering").waitFor({ timeout: 14_000 });
+  await context.close();
+});
+
 await check("words travel between a list and a take, and nobody has to watch", async () => {
   const p = await phone.context.newPage();
   watch(p);

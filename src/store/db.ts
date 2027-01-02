@@ -2,6 +2,7 @@ import { deleteDB, openDB, type DBSchema, type IDBPDatabase, type IDBPTransactio
 import type { Destination, Person } from "../../shared/note";
 import { newTid } from "../../shared/tid";
 import { compactLevels, LEVEL_MS } from "../lib/levels";
+import { within } from "../lib/within";
 import { fromReceipt, isManual, RECALLABLE, type Edge, type EdgeStatus } from "./edge";
 import { startPart, startTake, type NewPart, type Part, type Take } from "./take";
 
@@ -18,41 +19,103 @@ type Write = IDBPTransaction<Schema, Stores, "readwrite">;
 
 const now = () => new Date().toISOString();
 
-/** Everything Takes keeps on this device. */
-export class TakeDb {
-  private constructor(private readonly db: IDBPDatabase<Schema>) {}
+type Db = IDBPDatabase<Schema>;
 
-  static async open(name = "takes"): Promise<TakeDb> {
-    return new TakeDb(
-      await openDB<Schema>(name, 2, {
-        async upgrade(db, from, _, tx) {
-          if (from < 1) {
-            db.createObjectStore("takes", { keyPath: "id" });
-            db.createObjectStore("audio", { keyPath: "id" });
-            db.createObjectStore("chunks", { keyPath: ["id", "index"] });
-          }
-          db.createObjectStore("edges", { keyPath: "id" }).createIndex("takeId", "takeId");
-          if (from === 1) for (const old of await tx.objectStore("takes").getAll()) await tx.objectStore("takes").put(fromV1(old as unknown as TakeV1));
-        },
-      }),
-    );
+const open = (name: string): Promise<Db> =>
+  openDB<Schema>(name, 2, {
+    async upgrade(db, from, _, tx) {
+      if (from < 1) {
+        db.createObjectStore("takes", { keyPath: "id" });
+        db.createObjectStore("audio", { keyPath: "id" });
+        db.createObjectStore("chunks", { keyPath: ["id", "index"] });
+      }
+      db.createObjectStore("edges", { keyPath: "id" }).createIndex("takeId", "takeId");
+      if (from === 1) for (const old of await tx.objectStore("takes").getAll()) await tx.objectStore("takes").put(fromV1(old as unknown as TakeV1));
+    },
+  });
+
+/** How long storage gets to answer. Opening is quick or stuck. Writing half an hour of sound on an old phone is slow. */
+const OPEN_MS = 5000;
+const WORK_MS = 20_000;
+/** What a dropped connection looks like, depending on when it's noticed. */
+const LOST = ["InvalidStateError", "UnknownError", "AbortError", "TookTooLong"];
+const isLost = (err: unknown) => err instanceof Error && LOST.includes(err.name);
+
+/**
+ * Everything Takes keeps on this device.
+ *
+ * iPhones drop a page's connection to its storage while it's in the background, and
+ * never say so. So whatever fails for that reason is done once more on a new
+ * connection. Everything here is safe to do twice.
+ */
+export class TakeDb {
+  private connection: Promise<Db> | null = null;
+
+  private constructor(
+    private readonly name: string,
+    private readonly patience: { open: number; work: number },
+  ) {}
+
+  static async open(name = "takes", patience = { open: OPEN_MS, work: WORK_MS }): Promise<TakeDb> {
+    const db = new TakeDb(name, patience);
+    await db.use(async () => {});
+    return db;
+  }
+
+  private connect(): Promise<Db> {
+    if (this.connection) return this.connection;
+    const opening = open(this.name);
+    const connection = within(this.patience.open, opening).catch((err: unknown) => {
+      if (this.connection === connection) this.connection = null;
+      // If it does open after all, nobody is waiting for it.
+      opening.then((db) => db.close()).catch(() => {});
+      throw err;
+    });
+    this.connection = connection;
+    return connection;
+  }
+
+  private async use<T>(work: (db: Db) => Promise<T>): Promise<T> {
+    const attempt = async () => {
+      const connection = this.connect();
+      const db = await connection;
+      try {
+        return await within(this.patience.work, work(db));
+      } catch (err) {
+        // Unless somebody else has already replaced it.
+        if (isLost(err) && this.connection === connection) {
+          this.connection = null;
+          db.close();
+        }
+        throw err;
+      }
+    };
+    try {
+      return await attempt();
+    } catch (err) {
+      if (!isLost(err)) throw err;
+      return attempt();
+    }
   }
 
   static destroy = (name = "takes") => deleteDB(name);
 
-  all = () => this.db.getAll("takes");
-  get = (id: string) => this.db.get("takes", id);
-  edges = () => this.db.getAll("edges");
-  put = async (take: Take): Promise<void> => void (await this.db.put("takes", take));
-  putEdge = async (edge: Edge): Promise<void> => void (await this.db.put("edges", edge));
-  close = () => this.db.close();
+  all = () => this.use((db) => db.getAll("takes"));
+  get = (id: string) => this.use((db) => db.get("takes", id));
+  edges = () => this.use((db) => db.getAll("edges"));
+  put = async (take: Take): Promise<void> => void (await this.use((db) => db.put("takes", take)));
+  putEdge = async (edge: Edge): Promise<void> => void (await this.use((db) => db.put("edges", edge)));
+  close = async (): Promise<void> => (await this.connection)?.close();
 
-  private async write<T>(work: (tx: Write) => Promise<T>): Promise<T> {
-    const tx: Write = this.db.transaction(["takes", "audio", "chunks", "edges"], "readwrite");
-    const result = await work(tx);
-    await tx.done;
-    return result;
-  }
+  private write = <T>(work: (tx: Write) => Promise<T>): Promise<T> =>
+    this.use(async (db) => {
+      const tx: Write = db.transaction(["takes", "audio", "chunks", "edges"], "readwrite");
+      // `work` fails first when the connection goes, and this would be a second complaint.
+      tx.done.catch(() => {});
+      const result = await work(tx);
+      await tx.done;
+      return result;
+    });
 
   /** Reads and writes in one transaction, so sync and the person can't undo each other's change. */
   update = (id: string, change: (take: Take) => Take): Promise<Take | undefined> =>
@@ -104,7 +167,7 @@ export class TakeDb {
 
   /** Rebuilds a part whose tab died. False when no sound was saved, and then nothing is left of it. */
   async recover(takeId: string, partId: string): Promise<boolean> {
-    const [take, chunks] = await Promise.all([this.db.get("takes", takeId), this.db.getAll("chunks", rangeOf(partId))]);
+    const [take, chunks] = await Promise.all([this.get(takeId), this.use((db) => db.getAll("chunks", rangeOf(partId)))]);
     const part = take && find(take, partId);
     if (!take || part?.state !== "recording") return false;
     if (chunks.length === 0) {
@@ -117,10 +180,10 @@ export class TakeDb {
     return true;
   }
 
-  audio = async (partId: string): Promise<ArrayBuffer | undefined> => (await this.db.get("audio", partId))?.bytes;
+  audio = async (partId: string): Promise<ArrayBuffer | undefined> => (await this.use((db) => db.get("audio", partId)))?.bytes;
 
   async keepAudio(takeId: string, partId: string, bytes: ArrayBuffer): Promise<void> {
-    await this.db.put("audio", { id: partId, bytes });
+    await this.use((db) => db.put("audio", { id: partId, bytes }));
     await this.updatePart(takeId, partId, (part) => ({ ...part, hasAudio: true }));
   }
 

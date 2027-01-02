@@ -24,7 +24,18 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Replaced when the app opens. It only appears if that takes too long, or never happens, so it uses nothing else. -->
+      <style>
+        .slow { visibility: hidden; animation: slow 0s 7s forwards; max-width: 22rem; margin: 20vh auto; padding: 0 1.25rem; font: 1rem/1.45 system-ui, sans-serif; }
+        .slow a { color: inherit; font-weight: 600; }
+        @keyframes slow { to { visibility: visible; } }
+      </style>
+      <div class="slow">
+        <p>Takes is having trouble opening. Nothing has been deleted.</p>
+        <p><a href="/?fresh=1">Try again</a></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
