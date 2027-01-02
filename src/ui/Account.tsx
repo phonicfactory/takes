@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SYNC_PROBLEMS } from "../lib/problems";
 import type { Library, Snapshot } from "../store/library";
 import { isUnsaved } from "../store/take";
+import { Offline } from "./Offline";
 import { SignIn } from "./SignIn";
 
 export function Account({ library, snapshot, authError }: { library: Library; snapshot: Snapshot; authError: AuthError | null }) {
@@ -16,6 +17,8 @@ export function Account({ library, snapshot, authError }: { library: Library; sn
         Back to Drafts
       </a>
       <h2 className="poster">{asking ? "Sign in" : "Your account"}</h2>
+      {/* The demo's card says so itself. */}
+      {!library.demo && <Offline demo={false} />}
       {library.demo ? (
         <Demo />
       ) : asking ? (

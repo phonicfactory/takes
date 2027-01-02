@@ -8,6 +8,7 @@ import { Cadence } from "./Cadence";
 import { Discard, DraftActions } from "./Drafts";
 import { Facts, wordsStatus } from "./Facts";
 import { Icon } from "./Icon";
+import { Offline } from "./Offline";
 import { People } from "./People";
 import { Player } from "./Player";
 import { RouteChips } from "./RouteChips";
@@ -53,6 +54,7 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
           if (event.key === "Escape") setDraft(null);
         }}
       />
+      <Offline demo={library.demo} />
       <Facts take={take} />
       {all.transcript?.segments.length ? <Cadence whole={all} atMs={player.started ? player.atMs : null} onSeek={player.seekTo} /> : <p className="empty">{wordsStatus(take, signedIn)}</p>}
       <Player player={player} whole={all} dock />

@@ -6,6 +6,7 @@ import { whole, type Take } from "../store/take";
 import { colourOf } from "./Facts";
 import { HalftoneStrip } from "./HalftoneStrip";
 import { Player } from "./Player";
+import { Offline } from "./Offline";
 
 export interface ShelfItem {
   id: string;
@@ -34,6 +35,7 @@ export function Shelf({ title, library, items, empty, children }: Props) {
   return (
     <section className="shelf" aria-label={title}>
       <h2 className="poster">{title}</h2>
+      <Offline demo={library.demo} />
       {items.length === 0 ? (
         <div className="clear">
           <p>{empty.title}</p>

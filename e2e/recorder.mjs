@@ -406,6 +406,14 @@ await check("the demo shows every state, and leaves real takes and the account a
   demo.on("request", (request) => /\/(api|auth)\//.test(request.url()) && calls.push(request.url()));
   await demo.goto(`${server.url}/?demo=1#drafts`);
   await cardCount(demo, 3);
+  const noteAt = async (name) => {
+    await surface(demo, name).click();
+    await demo.waitForFunction((hash) => location.hash === hash, name === "Deck" ? "" : `#${name.toLowerCase()}`);
+    await demo.waitForTimeout(100);
+    return Math.round((await demo.locator(".offline:visible").boundingBox()).y);
+  };
+  const places = [await noteAt("Deck"), await noteAt("Outbox"), await noteAt("Drafts")];
+  assert.equal(new Set(places).size, 1, `the note moves: ${places}`);
   await shot(demo, "20-demo-drafts");
   await demo.getByRole("button", { name: "Play" }).click();
   await demo.getByRole("button", { name: "Pause" }).waitFor();

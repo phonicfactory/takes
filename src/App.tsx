@@ -6,7 +6,6 @@ import type { Library } from "./store/library";
 import { Account } from "./ui/Account";
 import { Deck } from "./ui/Deck";
 import { Drafts, isFiled } from "./ui/Drafts";
-import { Offline } from "./ui/Offline";
 import { activeCount, Outbox } from "./ui/Outbox";
 import { SharedTake } from "./ui/SharedTake";
 import { Surfaces } from "./ui/Surfaces";
@@ -66,8 +65,6 @@ export function App({ library, authError }: { library: Library; authError: AuthE
       </main>
       {wide && surfaces}
       <div className="shelf-side">
-        {/* The demo's account page says so itself. */}
-        {!(library.demo && page === "account") && <Offline demo={library.demo} />}
         {page === "account" ? (
           <Account library={library} snapshot={snapshot} authError={authError} />
         ) : page.startsWith("from/") ? (
