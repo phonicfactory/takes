@@ -57,6 +57,16 @@ device's log and nowhere else.
 sent before it was filed says "Sent before". Filed takes are still saved to the person's own account, and written down by Antiphony,
 like any other.
 
+**A model only chooses the order of the buttons.** Antiphony's `intent` questions give two likelihoods for each part, and
+`likeliest` in `src/lib/words.ts` turns them into an order. It sends nothing. With no answer, or an unsure one, the order comes from
+the words, as it did before. Nothing moves once somebody has touched the buttons. The answer stays on the device and isn't in the
+note: it's a guess about a moment, and another device can ask for it again.
+
+**News is a hint.** Antiphony sends signed events to `/hooks/antiphony`, and `receiveWebhook` from its package decides which to
+believe. One only makes open screens read again, and the message to them is the word "changed".
+If it's lost, the screen has already read once when it opened and reads once more five seconds later. Antiphony's other events are
+accepted and ignored, including its hourly request to recheck a space.
+
 **Continue adds a part.** Each part has its own sound, upload and words, and they're shown and played as one. Joining
 the files would mean decoding them, and would risk the first recording to add the second.
 

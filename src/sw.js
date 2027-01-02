@@ -31,7 +31,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin || /^\/(api|auth|\.well-known)\//.test(url.pathname)) return;
+  if (event.request.method !== "GET" || url.origin !== location.origin || /^\/(api|auth|hooks|\.well-known)\//.test(url.pathname)) return;
   // "Try again" on a page that didn't open: whatever is kept may be why.
   if (event.request.mode === "navigate" && url.searchParams.has("fresh")) {
     event.respondWith(

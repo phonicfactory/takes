@@ -12,11 +12,14 @@ const shots = process.env.SHOTS;
 async function device(options = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2, permissions: ["microphone", "clipboard-read", "clipboard-write"], ...options });
   context.setDefaultTimeout(6000);
+  // The Worker's live sockets, held here: send "changed" down one to be the Worker.
+  const sockets = [];
+  await context.routeWebSocket(/\/api\/live$/, (socket) => void sockets.push(socket));
   const page = await context.newPage();
   watch(page);
   await page.goto(server.url);
   await page.getByRole("button", { name: "Record" }).waitFor();
-  return { context, page };
+  return { context, page, sockets };
 }
 const watch = (page) => {
   page.on("pageerror", (err) => problems.push(String(err)));
@@ -412,6 +415,47 @@ await check("storage that never answers is said, not a blank page", async () => 
   });
   await p.goto(server.url);
   await p.getByRole("alert").getByText("storage isn’t answering").waitFor({ timeout: 14_000 });
+  await context.close();
+});
+
+await check("routes change order once it's known what a take calls for, but not once you've begun to choose", async () => {
+  const { context, page: p, sockets } = await device();
+  let reads = 0;
+  p.on("request", (request) => request.method() === "GET" && request.url().endsWith("/transcript") && reads++);
+  const first = () => p.locator(".chip[data-first]").innerText();
+  const take = async () => {
+    server.transcriber.intent = undefined;
+    await record(p).click();
+    await stop(p).waitFor();
+    await p.waitForTimeout(1200);
+    await stop(p).click();
+    // The new one, not an older draft from the account that says the same.
+    await p.locator(".card-open .excerpt", { hasText: "Writing it down" }).waitFor();
+    await p.locator(".card-open .excerpt", { hasText: "Remind me" }).waitFor({ timeout: 10_000 });
+  };
+  await take();
+  assert.equal(await first(), "Make a task");
+  // It's asked again once, and then only when there's news.
+  await p.waitForTimeout(5500);
+  const before = reads;
+  await p.waitForTimeout(3000);
+  assert.equal(reads, before);
+  server.transcriber.intent = { todo: 20, addressed: 900 };
+  sockets.at(-1).send("changed");
+  await p.locator(".chip[data-first]", { hasText: "Share with" }).waitFor();
+  assert.equal(await p.locator(".chip", { hasText: "Make a task" }).count(), 0);
+
+  await p.locator(".to-deck").click();
+  await take();
+  await p.getByRole("button", { name: "Share with…" }).click();
+  const order = await p.locator(".card-open .chip").allInnerTexts();
+  server.transcriber.intent = { todo: 20, addressed: 20 };
+  const heard = p.waitForResponse((res) => res.url().endsWith("/transcript"));
+  sockets.at(-1).send("changed");
+  await heard;
+  await p.waitForTimeout(400);
+  assert.deepEqual(await p.locator(".card-open .chip").allInnerTexts(), order);
+  server.transcriber.intent = null;
   await context.close();
 });
 

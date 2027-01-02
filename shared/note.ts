@@ -87,9 +87,14 @@ export type StoredNote = z.infer<typeof StoredNoteSchema>;
 // --- What the Worker answers -------------------------------------------------
 
 export const ListResponse = z.object({ notes: z.array(z.object({ id: TakeId, note: StoredNoteSchema })), cursor: z.string().optional() });
+/** How likely it is, in thousandths, that something needs doing, and that it's spoken to somebody. */
+export const IntentSchema = z.object({ todo: z.number().int().min(0).max(1000), addressed: z.number().int().min(0).max(1000) });
+export type Intent = z.infer<typeof IntentSchema>;
 export const TranscriptionResponse = z.object({
   status: z.enum(["pending", "ready", "failed", "unavailable"]),
   transcript: TranscriptSchema.optional(),
+  /** Missing while it's being worked out. Null if it never will be. */
+  intent: IntentSchema.nullable().optional(),
 });
 export type Transcription = z.infer<typeof TranscriptionResponse>;
 export const TitleResponse = z.object({ title: z.string().nullable() });

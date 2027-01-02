@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { newTid } from "../../shared/tid";
 import { TakeId } from "../../shared/note";
 import { beatAt, cadence } from "./cadence";
-import { startPart, startTake } from "../store/take";
 import { compactLevels, loudness } from "./levels";
-import { firstWords, soundsLikeTask, toMarkdownTask } from "./words";
+import { startPart, startTake, type Part } from "../store/take";
+import { firstWords, likeliest, soundsLikeTask, toMarkdownTask } from "./words";
 
 it("makes ids that sort by time, even within one millisecond", () => {
   const ids = [newTid(1000), newTid(1000), newTid(2000), newTid()];
@@ -73,4 +73,22 @@ describe("words", () => {
     const task = toMarkdownTask({ ...startTake(part, null), title: "Call\nSam" });
     expect(task).toBe("- [ ] Call Sam\n  > call Sam\n  (said 2027-01-01)\n");
   });
+});
+
+describe("the order of routes", () => {
+  const said = (text: string, ...intents: Part["intent"][]) => {
+    const parts = intents.map((intent, i) => ({ ...startPart({ id: `p${i}`, createdAt: "", mimeType: "audio/webm" as const }), state: "ready" as const, transcript: { segments: [{ startMs: 0, endMs: 1, text }] }, intent }));
+    return likeliest({ ...startTake(parts[0]!, null), parts }).join(" ");
+  };
+  const REMIND = "Remind me to call Sam";
+  it.each([
+    ["no answer yet, so the words decide", REMIND, [undefined], "task person file"],
+    ["it failed, so the words decide", REMIND, [null], "task person file"],
+    ["no answer, and nothing to do in the words", "The garden at six", [undefined], "person file task"],
+    ["something to do that the words didn't show", "The van is on Saturday", [{ todo: 900, addressed: 20 }], "task person file"],
+    ["a task for the person it's spoken to", "Ada, can you book the van?", [{ todo: 900, addressed: 900 }], "person task file"],
+    ["nothing to do, whatever the words look like", "I used to need to sleep more", [{ todo: 30, addressed: 20 }], "person file task"],
+    ["not sure, so the words decide", REMIND, [{ todo: 500, addressed: 20 }], "task person file"],
+    ["one part of it is something to do", "x", [{ todo: 30, addressed: 20 }, { todo: 900, addressed: 20 }], "task person file"],
+  ] as const)("%s", (_, text, intents, order) => expect(said(text, ...intents)).toBe(order));
 });

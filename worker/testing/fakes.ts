@@ -1,4 +1,4 @@
-import type { Transcript } from "../../shared/note";
+import type { Intent, Transcript } from "../../shared/note";
 import type { Transcriber } from "../transcriber";
 import { NoteSchema } from "../../shared/note";
 import { AUDIO_POST, NOTE, SHARED_SPACE } from "../../shared/nsid";
@@ -104,6 +104,8 @@ const digest = async (bytes: BufferSource) => [...new Uint8Array(await crypto.su
 
 /** Hears the same thing in every take, after being asked `delay` times. */
 export class FakeTranscriber implements Transcriber {
+  /** What every take calls for. Undefined is still being worked out. */
+  intent: Intent | null | undefined = null;
   readonly started = new Map<string, { cid: string; pass: string; asked: number }>();
   constructor(
     private readonly transcript: Transcript,
@@ -113,7 +115,8 @@ export class FakeTranscriber implements Transcriber {
   read = async (uri: string) => {
     const job = this.started.get(uri);
     if (!job) return { status: "failed" as const };
-    return job.asked++ < this.delay ? { status: "pending" as const } : { status: "ready" as const, transcript: this.transcript };
+    if (job.asked++ < this.delay) return { status: "pending" as const };
+    return { status: "ready" as const, transcript: this.transcript, ...(this.intent === undefined ? {} : { intent: this.intent }) };
   };
   forget = async (uri: string) => void this.started.delete(uri);
 }

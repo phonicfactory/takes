@@ -25,6 +25,7 @@ export class DemoLibrary extends Library {
   }
 
   override sync = (): void => {};
+  override wonder = () => () => {};
   override sound = async (_: Take, part: Part): Promise<Blob> => hum(part.levels, part.durationMs);
   override unshare = async (take: Take, did: string): Promise<void> => this.change(take.id, { sharedWith: take.sharedWith.filter((person) => person.did !== did) });
   override async signOut(): Promise<void> {

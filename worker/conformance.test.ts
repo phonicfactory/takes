@@ -69,7 +69,7 @@ describe.skipIf(!DEV_ENV)("against the reference account host", () => {
       transcriber: new FakeTranscriber({ segments: [] }),
       shared: sharedTakes(bridge, plc.url.replace("http://", "https://")),
       title: null,
-      didDocument: null,
+      didDocument: null, news: null, live: { watch: async () => new Response(), changed: async () => {} },
     };
     const res = await createApp(() => services).request(`${origin}${path}`, { method, headers: { origin, "content-type": type }, ...(body === undefined ? {} : { body }) });
     return { status: res.status, type: res.headers.get("content-type"), bytes: new Uint8Array(await res.clone().arrayBuffer()), json: (await res.json().catch(() => null)) as never };

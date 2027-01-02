@@ -1,4 +1,4 @@
-import type { Note, NotePart, Person, Receipt, StrongRef, Transcript, Visibility } from "../../shared/note";
+import type { Intent, Note, NotePart, Person, Receipt, StrongRef, Transcript, Visibility } from "../../shared/note";
 import { plainText } from "../lib/cadence";
 import { resample } from "../lib/levels";
 
@@ -18,6 +18,8 @@ export interface Part {
   hasAudio: boolean;
   audioRef: StrongRef | null;
   transcription: "none" | "pending" | "ready" | "failed" | "unavailable";
+  /** What it seems to call for, which only decides the order of the routes. Missing until it's known, null if it never will be. Stays on the device. */
+  intent?: Intent | null | undefined;
   /** Set when retrying can't help. */
   blocked: "too_big" | null;
 }
@@ -153,6 +155,10 @@ const editable = (note: Note) => ({
 
 /** Takes nobody has claimed, and the signed-in person's. Never another account's. */
 export const visibleTo = (did: string | null) => (take: Take) => !take.deleted && readyParts(take).length > 0 && (take.owner === null || take.owner === did);
+
+/** Parts that have been sent to be written down, and haven't said what they call for. */
+export const unanswered = (take: Take): Part[] =>
+  readyParts(take).filter(({ audioRef, transcription, intent }) => audioRef && (transcription === "pending" || transcription === "ready") && intent === undefined);
 
 /** Something about it isn't in its owner's account yet, and could be. */
 export const isUnsaved = (take: Take) => take.dirty || take.parts.some(({ audioRef, blocked }) => !audioRef && !blocked);

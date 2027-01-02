@@ -27,6 +27,9 @@ recorder, outbox, offline app         no takes here ──▶  Antiphony (words)
 - **Takes stores no recordings.** Its database holds sealed sign-in sessions. Notes and
   sound live in the person's account, in a [space](https://atproto.com) only they can open.
 - **Antiphony keeps a copy** of each take it writes down, until the take is deleted.
+- **The likeliest route comes first.** Antiphony also says whether a take has something to do in it, and whether
+  it's spoken to somebody. It tells the Worker with a signed event, and the Worker tells
+  that person's open screens (`worker/live.ts`).
 - **Private isn't encrypted.** An account's host can read what it stores, and the app says so.
 
 | Where | What |

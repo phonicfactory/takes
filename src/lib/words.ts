@@ -1,4 +1,5 @@
-import { whole, type Take } from "../store/take";
+import type { Destination } from "../../shared/note";
+import { readyParts, whole, type Take } from "../store/take";
 import { plainText } from "./cadence";
 
 const WORDS_IN_TITLE = 5;
@@ -30,6 +31,20 @@ export function nameOf(take: Pick<Take, "title" | "createdAt">): string {
 export const soundsLikeTask = (text: string) =>
   /\b(remind me|remember to|don['’]?t forget|need to|have to|got to|gotta|should (?:call|email|text|ask|buy|book|send)|make sure|to-?do)\b/i.test(text) ||
   /^(?:(?:um+|uh+|so|okay|ok)[,.\s]+)*(tell|call|email|text|ask|buy|book|send|pick up|order|schedule|pay|fix)\b/i.test(text.trim());
+
+/** In thousandths. Between the two it isn't sure, and the words decide. */
+const YES = 650;
+const NO = 350;
+
+/** Where a take could go, likeliest first. Only ever a suggestion: nothing is sent from it. */
+export function likeliest(take: Take): Destination[] {
+  const known = readyParts(take).flatMap(({ intent }) => intent ?? []);
+  const todo = Math.max(-1, ...known.map((intent) => intent.todo));
+  const isTask = todo >= YES || (!(todo >= 0 && todo <= NO) && soundsLikeTask(textOf(take)));
+  if (!isTask) return ["person", "file", "task"];
+  // "Ada, can you book the van?" is a task, but it's Ada's.
+  return known.some(({ addressed }) => addressed >= YES) ? ["person", "task", "file"] : ["task", "person", "file"];
+}
 
 /** A task any Markdown to-do list understands. */
 export function toMarkdownTask(take: Take): string {

@@ -21,7 +21,7 @@ beforeEach(() => {
   pds = new FakePds();
   transcriber = new FakeTranscriber({ segments: [{ startMs: 0, endMs: 900, text: "Remind me" }] });
   signedIn = true;
-  services = { auth: { handle: async () => null, getOAuthSession: async () => (signedIn ? pds : null) }, transcriber, shared: fakeSharedTakes(pds), title: async () => "A title", didDocument: null };
+  services = { auth: { handle: async () => null, getOAuthSession: async () => (signedIn ? pds : null) }, transcriber, news: null, live: { watch: vi.fn(async () => new Response("watching")), changed: vi.fn(async () => {}) }, shared: fakeSharedTakes(pds), title: async () => "A title", didDocument: null };
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -91,6 +91,37 @@ describe("words", () => {
   it("carries on without a title when the model fails", async () => {
     services.title = async () => Promise.reject(new Error("busy"));
     expect(await (await call("POST", "/api/title", JSON.stringify({ text: "hello" }))).json()).toEqual({ title: null });
+  });
+});
+
+describe("news", () => {
+  const hook = (body = "{}") => call("POST", "/hooks/antiphony", body, { origin: "", "content-length": String(body.length) });
+  const settled = (stage: "assess" | "transcribe", status: "ready" | "failed") => ({
+    kind: "event" as const,
+    status: 204 as const,
+    event: { type: "stage.settled" as const, uri: `at:space/did:plc:alice/com.phonicfactory.takes.vault/self/did:plc:alice/${AUDIO_POST}/${ID}`, originAppId: "did:web:takes.test", stage, status, occurredAt: at },
+  });
+
+  it("tells the person's screens, and only when there's a suggestion", async () => {
+    const read = vi.fn<NonNullable<Services["news"]>>();
+    services.news = read;
+    read.mockResolvedValueOnce({ kind: "rejected", status: 401, reason: "bad-signature" }).mockResolvedValueOnce({ kind: "ignored", status: 202, type: "new" });
+    read.mockResolvedValueOnce(settled("transcribe", "ready")).mockResolvedValueOnce(settled("assess", "failed")).mockResolvedValue(settled("assess", "ready"));
+    for (const status of [401, 202, 204, 204]) expect((await hook()).status).toBe(status);
+    expect(services.live.changed).not.toHaveBeenCalled();
+    expect((await hook()).status).toBe(204);
+    expect(services.live.changed).toHaveBeenCalledExactlyOnceWith("did:plc:alice");
+    expect((await hook("x".repeat(20_000))).status).toBe(413);
+  });
+
+  it("lets somebody watch their own account, from our own pages", async () => {
+    const watch = (headers = {}) => call("GET", "/api/live", undefined, { upgrade: "websocket", ...headers });
+    expect(await (await watch()).text()).toBe("watching");
+    expect(services.live.watch).toHaveBeenCalledWith(pds.did, expect.anything());
+    expect((await watch({ origin: "https://evil.test" })).status).toBe(400);
+    signedIn = false;
+    expect((await watch()).status).toBe(401);
+    expect(services.live.watch).toHaveBeenCalledOnce();
   });
 });
 
