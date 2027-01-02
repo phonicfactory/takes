@@ -46,4 +46,11 @@ export const fromReceipt = (takeId: string, { id, destination, targetRef, create
 
 /** Failed first, because only those need somebody. Then newest first. */
 export const byUrgency = (a: Edge, b: Edge) => Number(b.status === "failed") - Number(a.status === "failed") || b.id.localeCompare(a.id);
-export const bySent = (a: Edge, b: Edge) => (b.dispatchedAt ?? "").localeCompare(a.dispatchedAt ?? "");
+const bySent = (a: Edge, b: Edge) => (b.dispatchedAt ?? "").localeCompare(a.dispatchedAt ?? "");
+
+export const samePlace = (a: Edge, b: Edge) => a.takeId === b.takeId && a.destination === b.destination && a.targetRef === b.targetRef;
+/** The Sent log: each take once for each place it went, by the last time it did. */
+export const latestSent = (edges: Edge[]): Edge[] => {
+  const sent = edges.filter(({ status }) => status === "sent").sort(bySent);
+  return sent.filter((edge, i) => sent.findIndex((other) => samePlace(other, edge)) === i);
+};

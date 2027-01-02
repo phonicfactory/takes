@@ -3,7 +3,7 @@ import { SEND_PROBLEMS } from "../lib/problems";
 import { useOnline } from "../lib/useDevice";
 import { useTakePlayer } from "../lib/useTakePlayer";
 import { nameOf, textOf, toMarkdownTask, when } from "../lib/words";
-import { bySent, byUrgency, isManual, type Edge } from "../store/edge";
+import { byUrgency, isManual, latestSent, type Edge } from "../store/edge";
 import type { Library, Snapshot } from "../store/library";
 import { readyParts, type Take } from "../store/take";
 import { Fold } from "./Fold";
@@ -37,7 +37,7 @@ export function Outbox({ library, snapshot, say }: Props) {
   const online = useOnline();
   const of = (edge: Edge) => takes.find(({ id }) => id === edge.takeId);
   const active = edges.filter(({ status }) => status !== "sent").sort(byUrgency);
-  const sent = edges.filter(({ status }) => status === "sent").sort(bySent);
+  const sent = latestSent(edges);
   const stranded = elsewhere(takes, edges);
 
   const waitingFor = (edge: Edge): string => {
@@ -72,7 +72,7 @@ export function Outbox({ library, snapshot, say }: Props) {
       facts: <span className="facts">Being sent from another device</span>,
       body: (
         <div className="routes">
-          <button type="button" className="button" onClick={() => void library.change(take.id, { visibility: "draft" })}>
+          <button type="button" className="button" onClick={() => void library.settle(take, "draft")}>
             Move back to Drafts
           </button>
         </div>

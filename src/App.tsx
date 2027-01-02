@@ -44,7 +44,7 @@ export function App({ library, authError }: { library: Library; authError: AuthE
     setToast({ text: edge.status === "staged" ? "It’s in your Outbox, ready when you are." : `Sharing with ${edge.targetRef}.`, undo: edge });
   const undo = async (edge: Edge) => {
     const back = await library.recall(edge);
-    setToast({ text: back ? "Back in Drafts." : "Too late. It’s already on its way." });
+    setToast({ text: back ? "Called back." : "Too late. It’s already on its way." });
   };
 
   const { takes, edges, user } = snapshot;

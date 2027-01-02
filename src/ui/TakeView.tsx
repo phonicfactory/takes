@@ -67,7 +67,7 @@ export function TakeView({ library, take, home, signedIn, onRouted, say }: Props
         <DraftActions library={library} take={take} say={say} onGone={leave} />
       ) : (
         <div className="draft-actions">
-          <button type="button" className="link" onClick={() => void library.change(take.id, { visibility: "draft" }).then(() => say("Back in Drafts."))}>
+          <button type="button" className="link" onClick={() => void library.settle(take, "draft").then((done) => say(done ? "Back in Drafts." : "It’s being sent right now. Try again in a moment."))}>
             Move to Drafts
           </button>
           <Discard library={library} take={take} onGone={leave} />

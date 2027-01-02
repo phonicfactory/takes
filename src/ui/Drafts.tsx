@@ -72,7 +72,7 @@ function DraftBody({ library, take, signedIn, onRouted, say }: { library: Librar
 /** What you can do with a draft besides sending it. */
 export function DraftActions({ library, take, say, onGone }: { library: Library; take: Take; say: (message: string) => void; onGone?: () => void }) {
   const file = async () => {
-    await library.file(take);
+    await library.settle(take, "filed");
     say("Filed. It stays private.");
     onGone?.();
   };

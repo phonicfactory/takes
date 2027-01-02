@@ -3,7 +3,7 @@ import type { Destination, Person } from "../../shared/note";
 import { newTid } from "../../shared/tid";
 import { compactLevels, LEVEL_MS } from "../lib/levels";
 import { within } from "../lib/within";
-import { fromReceipt, isManual, RECALLABLE, type Edge, type EdgeStatus } from "./edge";
+import { fromReceipt, isManual, RECALLABLE, samePlace, type Edge, type EdgeStatus } from "./edge";
 import { startPart, startTake, type NewPart, type Part, type Take } from "./take";
 
 interface Schema extends DBSchema {
@@ -255,24 +255,34 @@ export class TakeDb {
       });
     });
 
-  /** Calls one edge back and returns the take to Drafts. Its other edges carry on. False if it had already left. */
+  /**
+   * Calls one edge back. The take returns to Drafts once nothing else of it is waiting
+   * to go, so it's never in both places. False if it had already left.
+   */
   recall = (id: string): Promise<boolean> =>
     this.write(async (tx) => {
       const edge = await tx.objectStore("edges").get(id);
       if (!edge || !RECALLABLE.includes(edge.status)) return false;
       await tx.objectStore("edges").delete(id);
       const take = await tx.objectStore("takes").get(edge.takeId);
-      if (take) await tx.objectStore("takes").put({ ...take, visibility: "draft", updatedAt: now(), dirty: true });
+      const others = await tx.objectStore("edges").index("takeId").getAll(edge.takeId);
+      if (take && others.every(({ status }) => status === "sent")) await tx.objectStore("takes").put({ ...take, visibility: "draft", updatedAt: now(), dirty: true });
       return true;
     });
 
-  /** Keeps a take privately, which also calls back anything still waiting to leave. */
-  file = (takeId: string): Promise<void> =>
+  /**
+   * Moves a take to Drafts, or files it privately. Either way, anything still waiting to
+   * leave is called back. False if part of it is on its way this moment, and nothing changes.
+   */
+  settle = (takeId: string, visibility: "draft" | "filed"): Promise<boolean> =>
     this.write(async (tx) => {
       const take = await tx.objectStore("takes").get(takeId);
-      if (!take) return;
-      for (const edge of await tx.objectStore("edges").index("takeId").getAll(takeId)) if (RECALLABLE.includes(edge.status)) await tx.objectStore("edges").delete(edge.id);
-      await tx.objectStore("takes").put({ ...take, visibility: "filed", updatedAt: now(), dirty: true });
+      if (!take) return false;
+      const edges = await tx.objectStore("edges").index("takeId").getAll(takeId);
+      if (visibility === "draft" && edges.some(({ status }) => status === "sending")) return false;
+      for (const edge of edges) if (RECALLABLE.includes(edge.status)) await tx.objectStore("edges").delete(edge.id);
+      await tx.objectStore("takes").put({ ...take, visibility, updatedAt: now(), dirty: true });
+      return true;
     });
 
   /** Clears a receipt from this device's Sent log. What was sent stays sent, and other devices keep theirs. */
@@ -280,9 +290,11 @@ export class TakeDb {
     this.write(async (tx) => {
       const edge = await tx.objectStore("edges").get(id);
       if (edge?.status !== "sent") return;
-      await tx.objectStore("edges").delete(id);
+      // Sent there more than once is shown once (`latestSent`), so it's cleared as one too.
+      const same = (await tx.objectStore("edges").index("takeId").getAll(edge.takeId)).filter((other) => other.status === "sent" && samePlace(other, edge));
+      for (const other of same) await tx.objectStore("edges").delete(other.id);
       const take = await tx.objectStore("takes").get(edge.takeId);
-      if (take) await tx.objectStore("takes").put({ ...take, cleared: [...take.cleared, id] });
+      if (take) await tx.objectStore("takes").put({ ...take, cleared: [...take.cleared, ...same.map((other) => other.id)] });
     });
 
   /** Shows what other devices sent in this one's Sent log. */

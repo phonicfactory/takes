@@ -192,17 +192,19 @@ export class Library {
     this.sync();
     return edge;
   };
-  /** Takes one edge back to Drafts. False if it was already on its way. */
+  /** Calls one edge back. False if it was already on its way. */
   recall = async (edge: Edge): Promise<boolean> => {
     const back = await this.db.recall(edge.id);
     await this.refresh();
     this.sync();
     return back;
   };
-  file = async (take: Take): Promise<void> => {
-    await this.db.file(take.id);
+  /** Back to Drafts, or filed. False if it's being sent this moment. */
+  settle = async (take: Take, visibility: "draft" | "filed"): Promise<boolean> => {
+    const done = await this.db.settle(take.id, visibility);
     await this.refresh();
     this.sync();
+    return done;
   };
   /** Tries one edge again, and no other. */
   retry = async (edge: Edge): Promise<void> => {
